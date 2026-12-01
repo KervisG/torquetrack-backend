@@ -1,4 +1,5 @@
 from apps.checkout.views.admin import (
+    AdminOrderContentsView,
     AdminOrderDetailView,
     AdminOrderFulfillmentView,
     AdminOrderNotesView,
@@ -12,6 +13,7 @@ from apps.checkout.views.storefront import CheckoutView
 from apps.checkout.views.webhooks import AuthorizeNetWebhookView
 
 __all__ = [
+    "AdminOrderContentsView",
     "AdminOrderDetailView",
     "AdminOrderFulfillmentView",
     "AdminOrderNotesView",

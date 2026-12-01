@@ -1,11 +1,13 @@
-"""Impuesto de una cotización del panel: lo calcula el servidor al guardar.
+"""Impuesto de un documento del panel (cotización o pedido sin cobrar): lo
+calcula el servidor al guardar.
 
-El editor ya no fija el impuesto. `upsert_admin_quote` lo recalcula con
-`estimate_tax_for_customer` sobre las líneas repreciadas y la dirección de
-envío que guarda la cotización (`shippingAddress`), así el pedido que sale de
-convertirla o de pagarla hereda un impuesto que el staff no pudo bajar. La
-única excepción es un override explícito (`taxOverride`), que exige
-`tax_exemptions.review` y queda en la bitácora.
+El editor no fija el impuesto. `upsert_admin_quote` y `edit_admin_order` lo
+recalculan con `estimate_tax_for_customer` sobre las líneas repreciadas y la
+dirección de envío del documento (`shippingAddress`), así el pedido hereda un
+impuesto que el staff no pudo bajar. La única excepción es un override
+explícito (`taxOverride`), que exige `tax_exemptions.review` y queda en la
+bitácora. Vive en `tax` porque lo usan `quotes` y `checkout`, y `checkout` no
+puede importar `quotes`.
 """
 from __future__ import annotations
 
@@ -21,7 +23,7 @@ from apps.common.us_addresses import (
     normalize_state_code,
     shipping_zip_error,
 )
-from apps.tax.services import estimate_tax_for_customer, is_tax_exempt
+from apps.tax.services.sales_tax import estimate_tax_for_customer, is_tax_exempt
 
 # El mismo permiso que revisa los certificados de exención: quien puede
 # eximir a un cliente es quien puede fijar su impuesto a mano.

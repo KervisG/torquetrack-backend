@@ -1,6 +1,7 @@
 from django.urls import path
 
 from apps.checkout.views import (
+    AdminOrderContentsView,
     AdminOrderDetailView,
     AdminOrderFulfillmentView,
     AdminOrderNotesView,
@@ -26,6 +27,11 @@ urlpatterns = [
         "admin/orders/<str:order_id>/",
         AdminOrderDetailView.as_view(),
         name="admin-order-detail",
+    ),
+    path(
+        "admin/orders/<str:order_id>/contents/",
+        AdminOrderContentsView.as_view(),
+        name="admin-order-contents",
     ),
     path(
         "admin/orders/<str:order_id>/fulfillment/",

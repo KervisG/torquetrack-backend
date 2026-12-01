@@ -34,14 +34,14 @@ from apps.quotes.services.rendering import (
     render_quote_html,
     serialize_quote,
 )
-from apps.quotes.services.tax import (
+from apps.tax.services import (
     QUOTE_TAX_KEYS,
     QuoteTaxError,
+    estimate_tax_for_customer,
     override_changed,
     parse_shipping_address,
     resolve_quote_tax,
 )
-from apps.tax.services import estimate_tax_for_customer
 
 # Claves que escribe el sistema y no el editor del panel. El editor manda la
 # cotización completa; sin conservarlas, un update rompería el enlace ya

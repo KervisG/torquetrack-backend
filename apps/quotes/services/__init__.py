@@ -32,7 +32,7 @@ from apps.quotes.services.storefront import (
     create_quote_from_request,
     serialize_public_quote,
 )
-from apps.quotes.services.tax import TAX_OVERRIDE_PERMISSION
+from apps.tax.services import TAX_OVERRIDE_PERMISSION
 
 __all__ = [
     "EXPIRABLE_QUOTE_STATUSES",

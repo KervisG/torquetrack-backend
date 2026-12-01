@@ -1,8 +1,8 @@
 """API pública de los services de checkout; cada módulo es dueño de su tema:
 `payments` (Authorize.net), `storefront` (checkout público), `webhooks`
 (conciliación), `refunds` (reembolsos), `fulfillment` (envío y guía), `notes` (notas
-internas) y
-`admin` (pedidos del panel)."""
+internas),
+`editing` (edición de un pedido sin cobrar) y `admin` (pedidos del panel)."""
 from apps.checkout.services.admin import (
     ORDER_STATUS_TRANSITIONS,
     create_admin_payment_link,
@@ -11,6 +11,7 @@ from apps.checkout.services.admin import (
     patch_admin_order,
     take_admin_payment,
 )
+from apps.checkout.services.editing import edit_admin_order
 from apps.checkout.services.fulfillment import (
     FULFILLMENT_TRANSITIONS,
     update_order_fulfillment,
@@ -44,6 +45,7 @@ __all__ = [
     "create_admin_payment_link",
     "create_storefront_checkout",
     "delete_admin_order",
+    "edit_admin_order",
     "expire_stale_payments",
     "list_admin_orders",
     "next_order_number",

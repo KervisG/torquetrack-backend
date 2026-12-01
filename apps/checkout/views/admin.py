@@ -10,6 +10,7 @@ from apps.checkout.services import (
     add_order_note,
     create_admin_payment_link,
     delete_admin_order,
+    edit_admin_order,
     list_admin_orders,
     patch_admin_order,
     refund_order,
@@ -21,6 +22,7 @@ from apps.roles.permissions import (
     has_role_permission,
     is_staff_user,
 )
+from apps.tax.services import TAX_OVERRIDE_PERMISSION
 from config.responses import service_response
 
 
@@ -80,6 +82,25 @@ class AdminOrderDetailView(APIView):
 
         result = delete_admin_order(order_id, user.email)
         return service_response(result)
+
+
+class AdminOrderContentsView(APIView):
+    """Edita cliente, vehículo, líneas y dirección de un pedido sin cobrar. El
+    mismo permiso que el método de envío; el override del impuesto exige
+    además `tax_exemptions.review`, que resuelve la view."""
+
+    permission_classes = [HasRolePermission]
+    required_permission = "orders.status"
+
+    def put(self, request, order_id):
+        return service_response(
+            edit_admin_order(
+                order_id,
+                request.data,
+                request.user.email,
+                can_override_tax=has_role_permission(request.user, TAX_OVERRIDE_PERMISSION),
+            )
+        )
 
 
 class AdminOrderPaymentLinkView(APIView):

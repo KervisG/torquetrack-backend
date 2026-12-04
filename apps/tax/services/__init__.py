@@ -14,6 +14,7 @@ from apps.tax.services.sales_tax import (
     calculate_sales_tax,
     estimate_tax,
     estimate_tax_for_customer,
+    estimate_tax_with_destination,
     is_tax_exempt,
 )
 
@@ -28,5 +29,6 @@ __all__ = [
     "calculate_sales_tax",
     "estimate_tax",
     "estimate_tax_for_customer",
+    "estimate_tax_with_destination",
     "is_tax_exempt",
 ]

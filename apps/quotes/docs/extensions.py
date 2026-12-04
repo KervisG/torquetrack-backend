@@ -240,7 +240,11 @@ class AdminQuoteTaxViewExtension(OpenApiViewExtension):
                 operation_id="admin_quote_tax",
                 tags=[ADMIN],
                 summary="Estimate tax for a quote",
-                description="Requires `quotes.edit`.",
+                description=(
+                    "Requires `quotes.create`. Unless the quote's customer is exempt, "
+                    "the ship-to `state` is required (400 if missing or invalid) and "
+                    "a `zip`, when sent, must belong to that state."
+                ),
                 request=QuoteTaxRequestSerializer,
                 responses={200: OpenApiResponse(QuoteSerializer), 400: ERR, 403: ERR},
             )

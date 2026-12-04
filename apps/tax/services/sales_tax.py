@@ -123,15 +123,11 @@ def estimate_tax_for_customer(payload: dict, customer) -> dict:
     return {**result, "tax": money(result["tax"]), "rate": float(result["rate"])}
 
 
-def estimate_tax(payload: dict, user) -> dict:
-    """Storefront: la exención sale solo de la sesión. Con un `customerId` en
-    el body cualquiera podría pedir una estimación exenta ajena y enterarse del
-    estado fiscal de ese cliente. El panel usa `estimate_tax_for_customer` con
-    el cliente de la cotización, nunca con el perfil del empleado.
+def estimate_tax_with_destination(payload: dict, customer) -> dict:
+    """Estimación que exige destino: la usan la tienda y el panel.
 
     Sin exención el estado es obligatorio, igual que en el checkout: un 0 por
     falta de estado se leería como "sin impuesto" aunque el envío vaya a FL."""
-    customer = customer_for_user(user)
     if not is_tax_exempt(customer):
         address = payload.get("address") if isinstance(payload.get("address"), dict) else {}
         state = payload.get("state") or address.get("state")
@@ -149,3 +145,11 @@ def estimate_tax(payload: dict, user) -> dict:
                 return {"error": zip_error, "status": 400}
         payload = {**payload, "state": state}
     return estimate_tax_for_customer(payload, customer)
+
+
+def estimate_tax(payload: dict, user) -> dict:
+    """Storefront: la exención sale solo de la sesión. Con un `customerId` en
+    el body cualquiera podría pedir una estimación exenta ajena y enterarse del
+    estado fiscal de ese cliente. El panel usa `estimate_tax_with_destination`
+    con el cliente de la cotización, nunca con el perfil del empleado."""
+    return estimate_tax_with_destination(payload, customer_for_user(user))

@@ -71,6 +71,26 @@ def test_tax_estimate_uses_the_state_fallback():
 
 
 @pytest.mark.django_db
+def test_tax_estimate_without_a_ship_to_state_is_rejected():
+    """Sin estado no se responde un 0 silencioso: el editor muestra el error."""
+    client = _plain_staff()
+
+    response = client.post(
+        "/api/admin/quotes/tax/",
+        {
+            "subtotal": 100,
+            "coreCharge": 0,
+            "shipping": 0,
+            "address": {"address1": "", "city": "", "state": "", "zip": ""},
+        },
+        format="json",
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"error": "Shipping state is required"}
+
+
+@pytest.mark.django_db
 def test_tax_estimate_exempts_a_verified_customer_even_if_the_staff_is_not():
     customer = _registered_customer("C_tax_exempt", "exempt@example.com", "VERIFIED")
     client = _plain_staff()

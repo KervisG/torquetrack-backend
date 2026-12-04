@@ -96,7 +96,7 @@ class AdminQuoteTaxView(APIView):
 
     def post(self, request):
         body = request.data if isinstance(request.data, dict) else {}
-        return Response(estimate_admin_quote_tax(body))
+        return service_response(estimate_admin_quote_tax(body))
 
 
 class AdminQuoteListCreateView(APIView):

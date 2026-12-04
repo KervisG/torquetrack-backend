@@ -37,7 +37,7 @@ from apps.quotes.services.rendering import (
 from apps.tax.services import (
     QUOTE_TAX_KEYS,
     QuoteTaxError,
-    estimate_tax_for_customer,
+    estimate_tax_with_destination,
     override_changed,
     parse_shipping_address,
     resolve_quote_tax,
@@ -227,7 +227,7 @@ def estimate_admin_quote_tax(payload: dict) -> dict:
         customer = find_staff_customer(
             payload.get("customerId"), payload.get("email") or snapshot.get("email")
         )
-    return estimate_tax_for_customer(payload, customer)
+    return estimate_tax_with_destination(payload, customer)
 
 
 def list_admin_quotes() -> list[dict]:

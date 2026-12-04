@@ -204,6 +204,10 @@ def edit_admin_order(
             "tax": totals["tax"],
             **tax.fields,
             "totals": totals,
+            # El checkout de la cotización cobra este pedido tal como quedó en
+            # vez de cancelarlo por no coincidir con la cotización.
+            "editedAt": now.isoformat(),
+            "editedBy": actor_email,
         }
         fields = ["data", "updated_at"]
         if locked.status == OrderStatus.PENDING_PAYMENT:

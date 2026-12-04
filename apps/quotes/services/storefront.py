@@ -306,7 +306,9 @@ def checkout_from_quote(quote: Quote, *, accepted: bool = False, ip: str = "") -
     """El token sigue vivo después de pagar, así que una cotización con un
     pedido PAID se rechaza con 409 en vez de abrir otro cobro. Se reusa el
     pedido sin pagar que coincide con la cotización; uno viejo (la cotización
-    cambió) se cancela junto con sus sesiones pendientes. La cotización y sus
+    cambió) se cancela junto con sus sesiones pendientes. Un pedido que el
+    staff editó en el panel (`editedAt`) se cobra tal como quedó y nunca se
+    cancela por no coincidir. La cotización y sus
     pedidos se bloquean para que dos clics no creen dos pedidos.
 
     Sin la casilla de conformidad no se abre el cobro. Cada pago guarda en la
@@ -342,17 +344,26 @@ def checkout_from_quote(quote: Quote, *, accepted: bool = False, ip: str = "") -
             "total": (data.get("totals") or {}).get("total"),
             "statement": acceptance_statement(quote),
         }
-        order = None
-        for candidate in orders:
-            if (
-                candidate.payment_status != OrderPaymentStatus.UNPAID
-                or candidate.status == OrderStatus.CANCELLED
-            ):
+        live = [
+            candidate
+            for candidate in orders
+            if candidate.payment_status == OrderPaymentStatus.UNPAID
+            and candidate.status != OrderStatus.CANCELLED
+        ]
+        # Un pedido que el staff editó en el panel manda sobre la cotización:
+        # se cobra tal como quedó y no se cancela por no coincidir con ella.
+        order = next((c for c in live if (c.data or {}).get("editedAt")), None)
+        for candidate in live:
+            if candidate is order:
                 continue
-            if _matches_quote(candidate, data):
-                order = order or candidate
+            if order is None and _matches_quote(candidate, data):
+                order = candidate
             else:
                 cancel_unpaid_order(candidate, "QUOTE_CHANGED")
+        if order is not None and (order.data or {}).get("editedAt"):
+            acceptance["total"] = ((order.data or {}).get("totals") or {}).get("total")
+            acceptance["orderEdited"] = True
+            order.status = OrderStatus.PENDING_PAYMENT
 
         if order is None:
             serialized = serialize_quote(quote)
@@ -372,7 +383,7 @@ def checkout_from_quote(quote: Quote, *, accepted: bool = False, ip: str = "") -
             )
         else:
             order.data = {**(order.data or {}), "customerAcceptance": acceptance}
-            order.save(update_fields=["data"])
+            order.save(update_fields=["data", "status"])
         quote.status = QuoteStatus.CONVERTED
         quote.data = {**data, "orderNumber": order.number, "customerAcceptance": acceptance}
         quote.updated_at = timezone.now()

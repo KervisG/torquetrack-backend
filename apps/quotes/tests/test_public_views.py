@@ -506,6 +506,41 @@ def test_public_checkout_replaces_an_order_with_stale_totals(client, monkeypatch
 
 
 @pytest.mark.django_db
+def test_public_checkout_charges_the_order_the_staff_edited(client, monkeypatch):
+    # El staff editó el pedido (no la cotización): se cobra lo que editó y el
+    # pedido no se cancela por no coincidir con la cotización.
+    token = "tok_" + "e" * 48
+    quote = _make_quote(quote_id="quo_edited_1", number="Q10024", token=token)
+    edited_totals = {"subtotal": 700.0, "core": 0, "shipping": 0, "tax": 0, "total": 700.0}
+    edited = _insert_quote_order(
+        quote,
+        "OID_EDITED",
+        "O20004",
+        status="OPEN",
+        data={
+            "items": [{"title": "Edited part", "quantity": 1, "unitPrice": 700}],
+            "totals": edited_totals,
+            "editedAt": "2026-12-01T10:00:00+00:00",
+            "editedBy": "owner@example.com",
+        },
+    )
+    monkeypatch.setattr(CREATE_SESSION, lambda **kwargs: _fake_session("cs_edited"))
+
+    response = _checkout(client, token)
+
+    assert response.status_code == 200
+    assert response.json()["orderNumber"] == "O20004"
+    edited.refresh_from_db()
+    assert edited.status == "PENDING_PAYMENT"
+    assert "cancelReason" not in edited.data
+    assert edited.data["totals"] == edited_totals
+    assert edited.data["customerAcceptance"]["total"] == 700.0
+    assert Payment.objects.get(order=edited, status="PENDING").amount == Decimal("700.00")
+    assert Order.objects.filter(details__quoteNumber="Q10024").count() == 1
+    assert Quote.objects.get(pk="quo_edited_1").data["orderNumber"] == "O20004"
+
+
+@pytest.mark.django_db
 def test_public_checkout_never_reuses_a_cancelled_order(client, monkeypatch):
     token = "tok_" + "x" * 48
     quote = _make_quote(quote_id="quo_cancelled_1", number="Q10023", token=token)

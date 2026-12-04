@@ -133,6 +133,10 @@ def test_edit_replaces_contents_and_recalculates_totals(taxjar_seven):
     assert data["shippingAddress"] == FL_ADDRESS
     assert data["shipping"] == {"method": "NEXT_DAY_AIR", "rate": 25}
     assert data["quoteNumber"] == "Q10005"
+    # La marca hace que el checkout de la cotización cobre este pedido editado
+    # en vez de cancelarlo por no coincidir con la cotización.
+    assert data["editedBy"]
+    assert data["editedAt"]
     # Sin `taxOverride` el guardado recalcula y descarta el override anterior.
     assert data["taxSource"] == "calculated"
     assert "taxOverride" not in data

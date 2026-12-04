@@ -22,7 +22,7 @@ from apps.checkout.services.payments import (
     CLOSED_ORDER_STATUSES,
     cancel_pending_payment,
     cancel_unpaid_order,
-    expire_stale_payments,
+    reopen_expired_orders,
     start_payment,
 )
 from apps.checkout.services.refunds import refund_order
@@ -46,7 +46,7 @@ __all__ = [
     "create_storefront_checkout",
     "delete_admin_order",
     "edit_admin_order",
-    "expire_stale_payments",
+    "reopen_expired_orders",
     "list_admin_orders",
     "next_order_number",
     "patch_admin_order",

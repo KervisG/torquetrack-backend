@@ -165,11 +165,6 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.quotes.tasks.expire_quotes",
         "schedule": crontab(minute=0),
     },
-    # Vence los pagos PENDING de más de 24 h y cancela su pedido de la tienda.
-    "expire-pending-payments": {
-        "task": "apps.checkout.tasks.expire_pending_payments",
-        "schedule": crontab(minute="*/15"),
-    },
     "purge-empty-carts": {
         "task": "apps.cart.tasks.purge_carts",
         "schedule": crontab(hour=3, minute=30),

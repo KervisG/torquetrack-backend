@@ -1,5 +1,5 @@
 """Flujo de cobro con Authorize.net: `GET /api/payments/<id>/pay/`,
-`POST /api/webhooks/authorize-net/` y el vencimiento de pagos pendientes.
+`POST /api/webhooks/authorize-net/` y que un link de pago no vence solo.
 
 Se parchean `create_hosted_payment_token` y `get_transaction` del adaptador;
 la firma del webhook se calcula con un HMAC-SHA512 real. Un test por regla.
@@ -16,7 +16,6 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.checkout.models import Order, Payment
-from apps.checkout.tasks import expire_pending_payments
 from apps.integrations.exceptions import ProviderError
 from tests.factories import activity_count
 
@@ -193,17 +192,28 @@ def test_unreadable_transaction_answers_503_so_the_gateway_retries(monkeypatch):
     assert _webhook("net.authorize.payment.authcapture.created").status_code == 503
 
 
-# --- S8: vencimiento ----------------------------------------------------------
+# --- S8: sin vencimiento automático -------------------------------------------
 
 
-def test_stale_pending_payment_expires_and_cancels_the_store_order():
-    _, payment = _pending_order()
-    Payment.objects.filter(pk=payment.pk).update(created_at=timezone.now() - timedelta(hours=25))
-    _pending_order(order_id="ord_fresh")
+def test_an_old_unpaid_payment_link_keeps_working_and_the_order_stays_pending(
+    monkeypatch, settings
+):
+    order, payment = _pending_order()
+    old = timezone.now() - timedelta(days=30)
+    Payment.objects.filter(pk=payment.pk).update(created_at=old)
+    Order.objects.filter(pk=order.pk).update(created_at=old)
+    monkeypatch.setattr(
+        f"{ADAPTER}.create_hosted_payment_token",
+        lambda **kwargs: {"token": "tok_old", "formUrl": "https://test.authorize.net/payment/payment"},
+    )
 
-    cancelled = expire_pending_payments.delay().get()
+    response = APIClient().get(f"/api/payments/{payment.pk}/pay/")
 
-    assert cancelled == 1
-    assert Order.objects.get(pk="ord_f1").status == "CANCELLED"
-    assert Order.objects.get(pk="ord_fresh").status == "PENDING_PAYMENT"
-    assert activity_count(action="ORDER_EXPIRED", entity_id="ord_f1") == 1
+    assert response.status_code == 200
+    assert 'name="token" value="tok_old"' in response.content.decode()
+    payment.refresh_from_db()
+    assert payment.status == "PENDING"
+    order.refresh_from_db()
+    assert order.status == "PENDING_PAYMENT"
+    tasks = [entry["task"] for entry in settings.CELERY_BEAT_SCHEDULE.values()]
+    assert not any(task.startswith("apps.checkout.") for task in tasks)

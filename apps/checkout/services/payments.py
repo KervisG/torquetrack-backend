@@ -10,7 +10,6 @@ pago enviado por correo sigue sirviendo mientras el pago esté PENDING.
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
 from urllib.parse import quote
 
 from django.db import transaction
@@ -18,7 +17,7 @@ from django.utils import timezone
 
 from apps.audit.services import record_activity
 from apps.catalog.services.pricing import price_lines
-from apps.checkout.models import Order, OrderStatus, Payment, PaymentStatus
+from apps.checkout.models import Order, OrderPaymentStatus, OrderStatus, Payment, PaymentStatus
 from apps.common.ids import random_id
 from apps.common.links import app_url
 from apps.common.numbers import money_decimal
@@ -44,9 +43,6 @@ CLOSED_ORDER_STATUSES = {OrderStatus.CANCELLED, OrderStatus.REJECTED}
 # El staff sabe que falló la pasarela (cobro, reembolso), pero el texto del
 # proveedor queda en el log.
 PAYMENT_REQUEST_FAILED = "Payment provider request failed; see server logs."
-# Lo mismo que duraba una Checkout Session de Stripe: pasado este plazo un
-# pago PENDING vence y su pedido de la tienda se cancela.
-PENDING_PAYMENT_TTL = timedelta(hours=24)
 
 
 def transaction_id(payment: Payment) -> str | None:
@@ -161,7 +157,7 @@ def create_payment_form(payment: Payment) -> dict:
 
 def lock_order_and_payment(payment: Payment) -> tuple[Order | None, Payment]:
     """Bloquea primero el pedido y después el pago, siempre en ese orden
-    (webhook, reembolsos, vencimiento), y relee el pago ya bloqueado para ver
+    (webhook, reembolsos), y relee el pago ya bloqueado para ver
     lo que otro evento acaba de confirmar."""
     order = Order.objects.select_for_update().filter(pk=payment.order_id).first()
     return order, Payment.objects.select_for_update().get(pk=payment.pk)
@@ -200,46 +196,81 @@ def cancel_unpaid_order(order: Order, reason: str) -> None:
         cancel_pending_payments(order, reason)
 
 
-def expire_pending_payment(payment: Payment) -> bool:
-    """Vence un pago PENDING que nadie pagó (`PAYMENT_EXPIRED`).
-
-    El pedido se cancela con `cancel_unpaid_order` solo si sigue
-    `PENDING_PAYMENT`, sin cobrar y sin otro pago pendiente: un pedido pagado,
-    uno del panel (`OPEN`) o uno con un link más nuevo no se toca. Con el
-    pedido cancelado, una cotización vuelve a poder pagarse porque
-    `checkout_from_quote` ignora los pedidos `CANCELLED`. Devuelve `True` si
-    canceló el pedido. Idempotente.
+def reopen_expired_orders(numbers=None, *, dry_run=False) -> tuple[list[str], list[str]]:
+    """Devuelve a `PENDING_PAYMENT` los pedidos que el vencimiento automático
+    (ya retirado) canceló sin cobrar: `CANCELLED`, `UNPAID` y
+    `cancelReason == "PAYMENT_EXPIRED"`. Un pedido cuya cotización ya tiene
+    otro pedido vivo se salta para no duplicarlo. `numbers` limita a esos
+    números de pedido. Devuelve (reabiertos, mensajes de salto). Idempotente.
     """
-    with transaction.atomic():
-        order, payment = lock_order_and_payment(payment)
-        if payment.status != PaymentStatus.PENDING:
-            return False
-        payment.status = PaymentStatus.CANCELLED
-        payment.updated_at = timezone.now()
-        payment.data = {**(payment.data or {}), "cancelReason": "PAYMENT_EXPIRED"}
-        payment.save(update_fields=["status", "updated_at", "data"])
+    candidates = Order.objects.filter(
+        status=OrderStatus.CANCELLED,
+        payment_status=OrderPaymentStatus.UNPAID,
+        details__cancelReason="PAYMENT_EXPIRED",
+    ).order_by("created_at")
+    if numbers:
+        candidates = candidates.filter(number__in=numbers)
 
-        if order is None or order.status != OrderStatus.PENDING_PAYMENT:
-            return False
-        if order.payment_status in CHARGED_PAYMENT_STATUSES:
-            return False
-        if Payment.objects.filter(order=order, status=PaymentStatus.PENDING).exists():
-            return False
-        cancel_unpaid_order(order, "PAYMENT_EXPIRED")
+    reopened, skipped = [], []
+    for candidate in candidates:
+        with transaction.atomic():
+            order = Order.objects.select_for_update().get(pk=candidate.pk)
+            if order.status != OrderStatus.CANCELLED:
+                continue
+            quote_number = (order.data or {}).get("quoteNumber")
+            if quote_number:
+                live = (
+                    Order.objects.filter(details__quoteNumber=quote_number)
+                    .exclude(pk=order.pk)
+                    .exclude(status__in=CLOSED_ORDER_STATUSES)
+                    .first()
+                )
+                if live is not None:
+                    skipped.append(
+                        f"Skipped {order.number}: quote {quote_number} "
+                        f"already has order {live.number}"
+                    )
+                    continue
+            reopened.append(order.number)
+            if dry_run:
+                continue
+            order.data = {
+                key: value for key, value in (order.data or {}).items() if key != "cancelReason"
+            }
+            order.status = OrderStatus.PENDING_PAYMENT
+            order.updated_at = timezone.now()
+            order.save(update_fields=["status", "data", "updated_at"])
+            payment = _revive_expired_payment(order)
+        record_activity(
+            actor="system",
+            action="ORDER_REOPENED",
+            entity_type="ORDER",
+            entity_id=order.pk,
+            data={
+                "previousCancelReason": "PAYMENT_EXPIRED",
+                "paymentId": payment.pk if payment else None,
+            },
+        )
+    return reopened, skipped
 
-    record_activity(
-        actor=PROVIDER_ACTOR,
-        action="ORDER_EXPIRED",
-        entity_type="ORDER",
-        entity_id=order.pk,
-        data={"paymentId": payment.pk},
+
+def _revive_expired_payment(order: Order) -> Payment | None:
+    """Vuelve PENDING el último pago que venció, para que el link que el
+    cliente ya recibió por correo sirva otra vez. Nada si ya hay uno PENDING."""
+    if Payment.objects.filter(order=order, status=PaymentStatus.PENDING).exists():
+        return None
+    payment = (
+        Payment.objects.select_for_update()
+        .filter(order=order, status=PaymentStatus.CANCELLED, data__cancelReason="PAYMENT_EXPIRED")
+        .order_by("-created_at")
+        .first()
     )
-    return True
-
-
-def expire_stale_payments(now=None) -> int:
-    """Vence los pagos PENDING con más de `PENDING_PAYMENT_TTL`. Devuelve
-    cuántos pedidos canceló."""
-    cutoff = (now or timezone.now()) - PENDING_PAYMENT_TTL
-    stale = list(Payment.objects.filter(status=PaymentStatus.PENDING, created_at__lt=cutoff))
-    return sum(1 for payment in stale if expire_pending_payment(payment))
+    if payment is None:
+        return None
+    payment.status = PaymentStatus.PENDING
+    payment.updated_at = timezone.now()
+    payment.data = {
+        key: value for key, value in (payment.data or {}).items() if key != "cancelReason"
+    }
+    payment.save(update_fields=["status", "updated_at", "data"])
+    return payment

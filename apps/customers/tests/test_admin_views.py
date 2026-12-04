@@ -103,6 +103,20 @@ def test_create_new_customer_without_id():
     customer = Customer.objects.get(pk=body["customer"]["id"])
     assert customer.email == "brand-new@example.com"
     assert customer.data["name"] == "Brand New"
+    assert customer.number == "C10001"
+    assert body["customer"]["number"] == "C10001"
+
+
+@pytest.mark.django_db
+def test_each_new_customer_gets_the_next_readable_number():
+    _insert_user("usr_numbers", permissions=["customers.edit"])
+    client = _admin_client("usr_numbers")
+
+    first = client.post("/api/admin/customers/", {"name": "First"}, format="json").json()
+    second = client.post("/api/admin/customers/", {"name": "Second"}, format="json").json()
+
+    assert first["customer"]["number"] == "C10001"
+    assert second["customer"]["number"] == "C10002"
 
 
 @pytest.mark.django_db

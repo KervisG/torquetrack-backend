@@ -30,6 +30,9 @@ PROFILE_COLUMNS = ("name", "company", "phone", "address1", "address2", "city", "
 
 class Customer(models.Model):
     id = models.TextField(primary_key=True)
+    # Número legible (`C10001`) para buscarlo y dictarlo; el `id` sigue siendo
+    # la clave. Lo emite `next_customer_number` en cada alta.
+    number = models.TextField(unique=True, null=True, blank=True)
     user = models.OneToOneField(
         "accounts.User",
         null=True,

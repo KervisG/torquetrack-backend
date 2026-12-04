@@ -28,6 +28,7 @@ from apps.common.errors import error_payload
 from apps.common.ids import random_id
 from apps.common.us_addresses import normalize_state_code, shipping_zip_error
 from apps.customers.models import Customer, TaxStatus
+from apps.customers.services.numbering import next_customer_number
 
 
 def activate_customer_account(payload: dict) -> dict:
@@ -167,6 +168,7 @@ def register_customer(payload: dict) -> dict:
         now = timezone.now()
         Customer.objects.create(
             id=customer_id,
+            number=next_customer_number(),
             user=user,
             email=email,
             data={
@@ -218,7 +220,10 @@ def resolve_guest_customer(snapshot: dict) -> str | None:
     try:
         with transaction.atomic():
             Customer.objects.create(
-                id=customer_id, email=email, data={**snapshot, "email": email, "id": customer_id}
+                id=customer_id,
+                number=next_customer_number(),
+                email=email,
+                data={**snapshot, "email": email, "id": customer_id}
             )
     except IntegrityError:
         # Otro request creó el mismo invitado entre la lectura y el insert.

@@ -10,6 +10,7 @@ from apps.common.errors import error_payload
 from apps.common.ids import random_id
 from apps.common.links import app_url
 from apps.customers.models import Customer, PortalStatus, TaxStatus
+from apps.customers.services.numbering import next_customer_number
 from apps.customers.services.storefront import _profile_patch
 
 
@@ -43,6 +44,7 @@ def _serialize_customer_masked(customer: Customer, invited: set[str]) -> dict:
     return {
         **safe_data,
         "id": customer.pk,
+        "number": customer.number,
         "email": customer.email,
         "portalStatus": portal_status(customer, invited),
         "taxStatus": customer.tax_status,
@@ -89,6 +91,7 @@ def upsert_admin_customer(payload: dict, actor_email: str) -> dict:
     else:
         customer = Customer.objects.create(
             id=random_id("C"),
+            number=next_customer_number(),
             email=email or None,
             data=patch,
             updated_at=timezone.now(),

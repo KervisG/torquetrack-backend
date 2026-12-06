@@ -29,6 +29,7 @@ from apps.checkout.services.payments import (
     cancel_pending_payment,
     lock_order_and_payment,
 )
+from apps.checkout.services.receipts import notify_payment_receipt
 from apps.checkout.services.refunds import sync_provider_refund, sync_provider_void
 from apps.checkout.services.workflow_emails import notify_core_opened
 from apps.common.numbers import money
@@ -242,6 +243,7 @@ def reconcile_charge(trans_id) -> None:
             entity_id=order.pk,
             data=activity,
         )
+        transaction.on_commit(lambda: notify_payment_receipt(order, payment))
 
 
 def reconcile_fraud_declined(trans_id) -> None:

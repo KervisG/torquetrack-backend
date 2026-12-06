@@ -1,0 +1,119 @@
+{% comment %}
+Recibo de un pago o de un reembolso, solo para el PDF que se adjunta al correo
+del cliente. Mismo diseño que la cotización (`quotes/quote.html`): tablas,
+fondo blanco y el logo SVG en línea, que WeasyPrint dibuja sin `base_url`.
+{% endcomment %}
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>TorqueTrack {{ title }} {{ order_number }}</title>
+<style>
+  @page { size: Letter; margin: 0.5in; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #ffffff; color: #1f2937; font-family: Helvetica, Arial, sans-serif; font-size: 11px; line-height: 1.45; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { vertical-align: top; text-align: left; }
+  .head td { padding-bottom: 14px; border-bottom: 2px solid #0f172a; }
+  .logo { display: block; width: 44px; height: 24px; }
+  .name { font-size: 18px; font-weight: 700; color: #0f172a; letter-spacing: .3px; }
+  .sub { font-size: 9px; letter-spacing: 3px; color: #64748b; }
+  .doc-title { font-size: 22px; font-weight: 700; color: #0f172a; letter-spacing: 2px; text-align: right; }
+  .doc-meta { text-align: right; color: #475569; }
+  .doc-meta b, .info b { color: #0f172a; }
+  .label { font-size: 9px; font-weight: 700; letter-spacing: 1.2px; color: #64748b; text-transform: uppercase; margin-bottom: 4px; }
+  .info { margin-top: 14px; }
+  .info td { width: 50%; padding: 10px 12px; border: 1px solid #e2e8f0; background: #f8fafc; }
+  .items { margin-top: 14px; }
+  .items th { font-size: 9px; letter-spacing: 1px; text-transform: uppercase; color: #ffffff; background: #0f172a; padding: 7px 8px; }
+  .items td { padding: 7px 8px; border-bottom: 1px solid #e2e8f0; }
+  .num { text-align: right !important; white-space: nowrap; }
+  .bottom { margin-top: 14px; page-break-inside: avoid; }
+  .totals { width: 45%; margin-left: auto; }
+  .totals td { padding: 4px 8px; }
+  .totals .grand td { border-top: 2px solid #0f172a; font-size: 14px; font-weight: 700; color: #0f172a; padding-top: 7px; }
+  .footer { margin-top: 18px; padding-top: 10px; border-top: 1px solid #e2e8f0; color: #64748b; font-size: 9.5px; }
+</style>
+</head>
+<body>
+  <table class="head">
+    <tr>
+      <td>
+        <table style="width:auto"><tr>
+          <td style="padding-right:10px;vertical-align:middle"><svg class="logo" viewBox="0 0 106 58" role="img" aria-label="TorqueTrack" xmlns="http://www.w3.org/2000/svg"><path fill="#fbbf24" d="M0 0H51V14H34.5V58H16.5V14H0Z"/><path fill="#fbbf24" d="M55 0H106V14H89.5V58H71.5V14H55Z"/></svg></td>
+          <td style="vertical-align:middle"><div class="name">TorqueTrack</div><div class="sub">DIESEL PARTS</div></td>
+        </tr></table>
+      </td>
+      <td>
+        <div class="doc-title">{{ title|upper }}</div>
+        <div class="doc-meta">
+          <b>Order</b> {{ order_number }} &nbsp;&middot;&nbsp; <b>Date</b> {{ issued_at|date:"m/d/Y g:i A" }} ET
+        </div>
+      </td>
+    </tr>
+  </table>
+
+  <table class="info">
+    <tr>
+      <td>
+        <div class="label">Billed to</div>
+        {% if customer.name %}<b>{{ customer.name }}</b><br>{% endif %}
+        {% if customer.company %}{{ customer.company }}<br>{% endif %}
+        {% if customer.email %}{{ customer.email }}<br>{% endif %}
+        {% if customer.phone %}{{ customer.phone }}<br>{% endif %}
+        {% if customer.address1 %}{{ customer.address1 }}{% if customer.city %}, {{ customer.city }}{% endif %}{% if customer.state %}, {{ customer.state }}{% endif %}{% if customer.zip %} {{ customer.zip }}{% endif %}{% endif %}
+      </td>
+      <td>
+        <div class="label">{{ title }}</div>
+        <b>Type:</b> {{ kind_label }}<br>
+        <b>Status:</b> {{ status_label }}<br>
+        <b>Amount:</b> ${{ amount|floatformat:2 }}<br>
+        {% if card %}<b>Card:</b> {{ card }}<br>{% endif %}
+        {% if transaction_id %}<b>Transaction ID:</b> {{ transaction_id }}<br>{% endif %}
+        <b>Invoice:</b> {{ invoice }}
+      </td>
+    </tr>
+  </table>
+
+  <table class="items">
+    <thead>
+      <tr><th>Description</th><th>Part #</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Core</th><th class="num">Total</th></tr>
+    </thead>
+    <tbody>
+      {% for item in items %}
+      <tr>
+        <td>{{ item.title }}</td>
+        <td>{{ item.partNumber }}</td>
+        <td class="num">{{ item.quantity }}</td>
+        <td class="num">${{ item.unitPrice|floatformat:2 }}</td>
+        <td class="num">${{ item.coreCharge|floatformat:2 }}</td>
+        <td class="num">{% if item.lineTotal is not None %}${{ item.lineTotal|floatformat:2 }}{% else %}&mdash;{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <table class="bottom">
+    <tr>
+      <td>
+        <table class="totals">
+          <tr><td>Subtotal</td><td class="num">${{ totals.subtotal|floatformat:2 }}</td></tr>
+          <tr><td>Core charge</td><td class="num">${{ totals.core|floatformat:2 }}</td></tr>
+          <tr><td>Shipping</td><td class="num">${{ totals.shipping|floatformat:2 }}</td></tr>
+          <tr><td>Tax</td><td class="num">${{ totals.tax|floatformat:2 }}</td></tr>
+          <tr class="grand"><td>Order total (USD)</td><td class="num">${{ totals.total|floatformat:2 }}</td></tr>
+          {% if refunded_total is not None %}
+          <tr><td>Refunded to date</td><td class="num">-${{ refunded_total|floatformat:2 }}</td></tr>
+          {% endif %}
+        </table>
+      </td>
+    </tr>
+  </table>
+
+  <footer class="footer">
+    <b style="color:#0f172a">TorqueTrack Diesel Parts</b><br>
+    {% if company_email %}{{ company_email }} &bull; {% endif %}{{ company_address }}{% if company_site %} &bull; {{ company_site }}{% endif %}<br>
+    Thank you for your business!
+  </footer>
+</body>
+</html>

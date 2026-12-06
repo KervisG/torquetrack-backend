@@ -40,6 +40,7 @@ from apps.checkout.services.payments import (
     lock_order_and_payment,
     transaction_id,
 )
+from apps.checkout.services.receipts import notify_refund_receipt
 from apps.common.ids import random_id
 from apps.common.numbers import CENT, money
 from apps.integrations.exceptions import ProviderError
@@ -68,6 +69,12 @@ UNSETTLED_CHARGE_STATUSES = ("capturedPendingSettlement", "FDSAuthorizedPendingR
 SETTLED_CHARGE_STATUSES = ("settledSuccessfully",)
 # `transactionStatus` de una transacción de reembolso aprobada.
 APPROVED_REFUND_STATUSES = ("refundPendingSettlement", "refundSettledSuccessfully")
+
+
+def _send_refund_receipt(order: Order, payment: Payment, refund: Refund) -> None:
+    """Solo en la transición a SUCCEEDED, y recién al confirmar la transacción:
+    un rollback no le manda al cliente un recibo de un reembolso que no quedó."""
+    transaction.on_commit(lambda: notify_refund_receipt(order, payment, refund))
 
 
 def void_refund_id(trans_id: str) -> str:
@@ -336,12 +343,16 @@ def refund_order(
         # El webhook pudo llegar antes y ya dejarla en su estado final.
         if refund.provider_refund_id is None and provider_refund_id:
             refund.provider_refund_id = provider_refund_id
-        if refund.status == RefundStatus.PENDING:
+        was_pending = refund.status == RefundStatus.PENDING
+        if was_pending:
             refund.status = RefundStatus.SUCCEEDED if approved else RefundStatus.FAILED
         refund.updated_at = timezone.now()
         refund.save(update_fields=["provider_refund_id", "status", "updated_at"])
         if order is not None:
             apply_refund_totals(order, payment)
+            # Si el webhook ya la había aprobado, el recibo ya salió desde ahí.
+            if was_pending and refund.status == RefundStatus.SUCCEEDED:
+                _send_refund_receipt(order, payment, refund)
 
     record_activity(
         actor=actor_email,
@@ -407,6 +418,8 @@ def _save_synced_refund(
             entity_id=order.pk,
             data=_activity(refund, order),
         )
+        if refund.status == RefundStatus.SUCCEEDED:
+            _send_refund_receipt(order, payment, refund)
         return
 
     previous = refund.status
@@ -424,6 +437,8 @@ def _save_synced_refund(
 
     if refund.status == previous:
         return
+    if refund.status == RefundStatus.SUCCEEDED:
+        _send_refund_receipt(order, payment, refund)
     action = {
         RefundStatus.SUCCEEDED: "REFUND_SUCCEEDED",
         RefundStatus.FAILED: "REFUND_FAILED",

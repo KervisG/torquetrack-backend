@@ -1,5 +1,6 @@
 """Edición de un pedido del panel que aún no se cobró: cliente, vehículo,
-líneas y dirección de envío, con totales e impuesto recalculados."""
+líneas y dirección de envío, con totales e impuesto recalculados. También la
+copia de un pedido en uno nuevo sin cobrar, que después se edita igual."""
 from __future__ import annotations
 
 from django.core.exceptions import ValidationError
@@ -17,7 +18,9 @@ from apps.catalog.services.pricing import (
 )
 from apps.checkout.models import FulfillmentStatus, Order, OrderPaymentStatus, OrderStatus
 from apps.checkout.services.payments import cancel_pending_payments
+from apps.checkout.services.storefront import next_order_number
 from apps.common.errors import error_payload
+from apps.common.ids import random_id
 from apps.common.numbers import ZERO, money
 from apps.tax.services import (
     QUOTE_TAX_KEYS,
@@ -25,6 +28,24 @@ from apps.tax.services import (
     override_changed,
     parse_shipping_address,
     resolve_quote_tax,
+)
+
+# Lo que cuenta la historia del pedido original: el cobro, los casos de core y
+# devolución, las notas internas, la última edición y la cotización de origen.
+# La copia empieza sin nada de eso.
+NOT_COPIED_KEYS = (
+    "payment",
+    "coreCase",
+    "returnCase",
+    "fraudWarning",
+    "internalNotes",
+    "editedAt",
+    "editedBy",
+    "adminGenerated",
+    "source",
+    "quoteNumber",
+    "orderNumber",
+    "salesRep",
 )
 
 # Un pedido cobrado o despachado no se reescribe: el monto ya se cobró o la
@@ -243,3 +264,38 @@ def edit_admin_order(
             },
         )
     return {"ok": True, "status": locked.status, "totals": totals}
+
+
+def duplicate_admin_order(order_id: str, actor_email: str) -> dict:
+    """Crea un pedido nuevo, con otro número, OPEN y UNPAID, con el cliente,
+    el vehículo, las líneas, el envío y los totales del original. Sirve con
+    cualquier pedido, también cancelado o reembolsado; el original no cambia.
+    La copia se puede editar y cobrar como cualquier pedido sin cobrar."""
+    original = Order.objects.filter(pk=order_id).first()
+    if original is None:
+        return {"error": "Order not found", "status": 404}
+
+    data = {
+        key: value
+        for key, value in (original.data or {}).items()
+        if key not in NOT_COPIED_KEYS
+    }
+    now = timezone.now()
+    with transaction.atomic():
+        order = Order.objects.create(
+            id=random_id("OID"),
+            number=next_order_number(),
+            customer_id=original.customer_id,
+            status=OrderStatus.OPEN,
+            payment_status=OrderPaymentStatus.UNPAID,
+            data={**data, "salesRep": actor_email, "duplicatedFrom": original.number},
+            updated_at=now,
+        )
+        record_activity(
+            actor=actor_email,
+            action="ORDER_DUPLICATED",
+            entity_type="ORDER",
+            entity_id=order.pk,
+            data={"number": order.number, "duplicatedFrom": original.number},
+        )
+    return {"ok": True, "order": {"id": order.pk, "number": order.number}}

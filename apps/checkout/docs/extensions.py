@@ -7,6 +7,7 @@ from apps.checkout.docs import examples as ex
 from apps.checkout.docs.schemas import (
     CheckoutRequestSerializer,
     CheckoutResponseSerializer,
+    DuplicatedOrderSerializer,
     FulfillmentRequestSerializer,
     FulfillmentSerializer,
     OrderNoteRequestSerializer,
@@ -273,6 +274,37 @@ class AdminOrderPaymentLinkViewExtension(OpenApiViewExtension):
                 return super().post(request, order_id)
 
         return AdminOrderPaymentLinkView
+
+
+class AdminOrderDuplicateViewExtension(OpenApiViewExtension):
+    target_class = "apps.checkout.views.admin.AdminOrderDuplicateView"
+
+    def view_replacement(self):
+        class AdminOrderDuplicateView(self.target_class):
+            @extend_schema(
+                operation_id="admin_order_duplicate",
+                tags=[ADMIN_ORDERS_TAG],
+                summary="Duplicate an order",
+                description=(
+                    "Requires `orders.status`. Creates a new `OPEN`, `UNPAID` order with a new "
+                    "number and the customer, vehicle, items, shipping and totals of the "
+                    "original. Works with any order, including cancelled or refunded ones; the "
+                    "original does not change. Payments, refunds, core and return cases and "
+                    "internal notes are not copied. The new order stores `duplicatedFrom` and "
+                    "logs `ORDER_DUPLICATED`."
+                ),
+                parameters=[OpenApiParameter("order_id", str, OpenApiParameter.PATH)],
+                request=None,
+                responses={
+                    201: OpenApiResponse(DuplicatedOrderSerializer),
+                    403: OpenApiResponse(ErrorResponseSerializer),
+                    404: OpenApiResponse(ErrorResponseSerializer),
+                },
+            )
+            def post(self, request, order_id):
+                return super().post(request, order_id)
+
+        return AdminOrderDuplicateView
 
 
 class AdminOrderTakePaymentViewExtension(OpenApiViewExtension):

@@ -11,7 +11,7 @@ from apps.checkout.services.admin import (
     patch_admin_order,
     take_admin_payment,
 )
-from apps.checkout.services.editing import edit_admin_order
+from apps.checkout.services.editing import duplicate_admin_order, edit_admin_order
 from apps.checkout.services.fulfillment import (
     FULFILLMENT_TRANSITIONS,
     update_order_fulfillment,
@@ -45,6 +45,7 @@ __all__ = [
     "create_admin_payment_link",
     "create_storefront_checkout",
     "delete_admin_order",
+    "duplicate_admin_order",
     "edit_admin_order",
     "reopen_expired_orders",
     "list_admin_orders",

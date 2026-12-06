@@ -112,6 +112,16 @@ class PaymentLinkSerializer(serializers.Serializer):
     emailed = serializers.BooleanField(required=False)
 
 
+class DuplicatedOrderRefSerializer(serializers.Serializer):
+    id = serializers.CharField()
+    number = serializers.CharField(help_text="New order number.")
+
+
+class DuplicatedOrderSerializer(serializers.Serializer):
+    ok = serializers.BooleanField()
+    order = DuplicatedOrderRefSerializer()
+
+
 class WebhookAckSerializer(serializers.Serializer):
     received = serializers.BooleanField()
 

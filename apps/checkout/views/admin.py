@@ -10,6 +10,7 @@ from apps.checkout.services import (
     add_order_note,
     create_admin_payment_link,
     delete_admin_order,
+    duplicate_admin_order,
     edit_admin_order,
     list_admin_orders,
     patch_admin_order,
@@ -100,6 +101,19 @@ class AdminOrderContentsView(APIView):
                 request.user.email,
                 can_override_tax=has_role_permission(request.user, TAX_OVERRIDE_PERMISSION),
             )
+        )
+
+
+class AdminOrderDuplicateView(APIView):
+    """Copia el pedido en uno nuevo sin cobrar, con otro número. El mismo
+    permiso que editar un pedido, porque la copia se edita después."""
+
+    permission_classes = [HasRolePermission]
+    required_permission = "orders.status"
+
+    def post(self, request, order_id):
+        return service_response(
+            duplicate_admin_order(order_id, request.user.email), success_status=201
         )
 
 

@@ -613,10 +613,21 @@ def test_payment_link_creates_payment_updates_status_and_emails_customer(monkeyp
     settings.RESEND_API_KEY = "re_test_fake"
     settings.FROM_EMAIL = "sales@torquetrackdiesel.com"
     _insert_user("usr_link3", permissions=["payments.take"])
-    _make_order(data={"customer": {"email": "buyer@example.com"}, "totals": {"total": 150.5}})
+    _make_order(
+        data={
+            "customer": {"email": "buyer@example.com"},
+            "items": [
+                {"title": "Oil Pump", "partNumber": "6I1346", "quantity": 2, "unitPrice": 75.25}
+            ],
+            "totals": {"total": 150.5},
+        }
+    )
     client = _admin_client("usr_link3")
 
     monkeypatch.setattr(CREATE_SESSION, lambda **kwargs: _fake_session())
+    monkeypatch.setattr(
+        "apps.checkout.services.receipts.render_receipt_pdf", lambda html: b"%PDF-fake"
+    )
 
     resend = install_resend(monkeypatch)
 
@@ -627,6 +638,12 @@ def test_payment_link_creates_payment_updates_status_and_emails_customer(monkeyp
     assert body["ok"] is True
     assert body["emailed"] is True
     assert resend.sent[0]["to"] == ["buyer@example.com"]
+    # El correo lleva el pedido actual: piezas, total, link y el PDF adjunto.
+    html = resend.sent[0]["html"]
+    assert "2 &times; Oil Pump (6I1346)" in html and "Total: $150.50" in html
+    assert body["url"] in html
+    (attachment,) = resend.sent[0]["attachments"]
+    assert attachment["filename"] == "TorqueTrack-O20001-order.pdf"
 
     order = Order.objects.get(pk="ord_1")
     assert order.status == "PENDING_PAYMENT"

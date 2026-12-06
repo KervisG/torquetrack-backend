@@ -111,38 +111,84 @@ def _refunded_total(payment: Payment) -> Decimal:
     return money(total or 0)
 
 
-def receipt_context(order: Order, payment: Payment, refund: Refund | None) -> dict:
+def _document_context(order: Order, payment: Payment, **document) -> dict:
+    """Lo común del recibo y del resumen del pedido: cliente, líneas, totales,
+    tarjeta y datos de la tienda. `document` trae título, tipo, estado,
+    monto, fecha, transacción e invoice."""
     data = order.data or {}
-    if refund is None:
-        title, kind, status = "Payment receipt", "Payment", "Approved"
-        amount, issued_at = payment.amount, payment.paid_at
-        transaction_id, invoice = payment.provider_id, payment.pk
-    elif _is_void(refund):
-        # Un void no tiene transacción propia: se muestra la del cobro anulado.
-        title, kind, status = "Refund receipt", "Void", "Voided"
-        amount, issued_at = refund.amount, refund.updated_at
-        transaction_id, invoice = payment.provider_id, refund.pk
-    else:
-        title, kind, status = "Refund receipt", "Refund", "Refunded"
-        amount, issued_at = refund.amount, refund.updated_at
-        transaction_id, invoice = refund.provider_refund_id, refund.pk
     return {
-        "title": title,
-        "kind_label": kind,
-        "status_label": status,
-        "amount": money(amount),
-        "issued_at": timezone.localtime(issued_at or timezone.now(), STORE_TIMEZONE),
-        "transaction_id": transaction_id or "",
-        "invoice": invoice,
-        "card": _card(payment),
+        **document,
+        "amount": money(document["amount"]),
+        "issued_at": timezone.localtime(document["issued_at"] or timezone.now(), STORE_TIMEZONE),
+        "transaction_id": document.get("transaction_id") or "",
+        "card": document.get("card", _card(payment)),
+        "refunded_total": document.get("refunded_total"),
         "order_number": order.number,
         "customer": _customer(order),
         "items": _lines(data.get("items") or []),
         "totals": data.get("totals") or {},
-        "refunded_total": _refunded_total(payment) if refund is not None else None,
         "company_email": settings.SALES_EMAIL,
         "company_address": settings.COMPANY_ADDRESS,
         "company_site": str(settings.APP_URL or "").split("://", 1)[-1].rstrip("/"),
+    }
+
+
+def receipt_context(order: Order, payment: Payment, refund: Refund | None) -> dict:
+    if refund is None:
+        return _document_context(
+            order,
+            payment,
+            title="Payment receipt",
+            kind_label="Payment",
+            status_label="Approved",
+            amount=payment.amount,
+            issued_at=payment.paid_at,
+            transaction_id=payment.provider_id,
+            invoice=payment.pk,
+        )
+    void = _is_void(refund)
+    return _document_context(
+        order,
+        payment,
+        title="Refund receipt",
+        kind_label="Void" if void else "Refund",
+        status_label="Voided" if void else "Refunded",
+        amount=refund.amount,
+        issued_at=refund.updated_at,
+        # Un void no tiene transacción propia: se muestra la del cobro anulado.
+        transaction_id=payment.provider_id if void else refund.provider_refund_id,
+        invoice=refund.pk,
+        refunded_total=_refunded_total(payment),
+    )
+
+
+def order_summary_pdf(order: Order, payment: Payment) -> bytes | None:
+    """PDF del pedido tal como está, para el correo del link de pago: el
+    cliente ve lo que va a pagar. `None` si no se pudo generar; el correo
+    sale igual sin el adjunto."""
+    context = _document_context(
+        order,
+        payment,
+        title="Order summary",
+        kind_label="Order",
+        status_label="Awaiting payment",
+        amount=payment.amount,
+        issued_at=None,
+        invoice=payment.pk,
+        card="",
+    )
+    try:
+        return render_receipt_pdf(render_to_string("checkout/receipt.html", context))
+    except Exception:
+        logger.exception("Order summary PDF for order %s could not be rendered", order.number)
+        return None
+
+
+def pdf_attachment(filename: str, pdf: bytes) -> dict:
+    return {
+        "filename": filename,
+        "content": base64.b64encode(pdf).decode("ascii"),
+        "contentType": "application/pdf",
     }
 
 
@@ -193,13 +239,7 @@ def _deliver(order: Order, payment: Payment, refund: Refund | None, customer: di
         logger.exception("Receipt PDF for order %s could not be rendered", order.number)
     else:
         kind = "refund" if refund is not None else "payment"
-        attachments = [
-            {
-                "filename": f"TorqueTrack-{order.number}-{kind}-receipt.pdf",
-                "content": base64.b64encode(pdf).decode("ascii"),
-                "contentType": "application/pdf",
-            }
-        ]
+        attachments = [pdf_attachment(f"TorqueTrack-{order.number}-{kind}-receipt.pdf", pdf)]
 
     name = str(customer.get("name") or "").strip()
     greeting = format_html("<p>Hi {},</p>", name) if name else ""

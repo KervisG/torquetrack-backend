@@ -7,7 +7,7 @@ import logging
 from django.db import transaction
 from django.db.models import Prefetch
 from django.utils import timezone
-from django.utils.html import format_html
+from django.utils.html import format_html, format_html_join
 
 from apps.audit.services import record_activity
 from apps.checkout.models import (
@@ -26,6 +26,7 @@ from apps.checkout.services.payments import (
     cancel_pending_payments,
     start_payment,
 )
+from apps.checkout.services.receipts import order_summary_pdf, pdf_attachment
 from apps.checkout.services.refunds import order_refund_summary, serialize_refund
 from apps.checkout.services.workflow_emails import notify_workflow_changes
 from apps.common.business_day import store_today_bounds
@@ -356,6 +357,21 @@ def create_admin_payment_link(order_id: str) -> dict:
     email = ((order.data or {}).get("customer") or {}).get("email")
     emailed = False
     if email:
+        # El cliente recibe el pedido tal como está (también uno duplicado o
+        # editado): las piezas en el cuerpo y el PDF adjunto, con el link.
+        pdf = order_summary_pdf(order, payment)
+        items = format_html_join(
+            "",
+            "<li>{} &times; {}{}</li>",
+            (
+                (
+                    item.get("quantity") or 1,
+                    item.get("title") or item.get("partNumber") or "Part",
+                    f" ({item['partNumber']})" if item.get("partNumber") else "",
+                )
+                for item in (order.data or {}).get("items") or []
+            ),
+        )
         sent = resend.send_email(
             to=email,
             subject=f"TorqueTrack payment link for Order {order.number}",
@@ -363,13 +379,22 @@ def create_admin_payment_link(order_id: str) -> dict:
                 format_html(
                     "<h2>Order {}</h2>"
                     "<p>Your TorqueTrack order is ready for secure payment.</p>"
-                    '<p><a href="{}">Pay securely online</a></p>'
-                    "<p>Total: ${}</p>",
+                    "<ul>{}</ul>"
+                    "<p><b>Total: ${}</b></p>"
+                    '<p><a href="{}" style="display:inline-block;padding:11px 20px;'
+                    "border-radius:4px;background:#0f172a;color:#ffffff;font-weight:700;"
+                    'text-decoration:none">Pay now</a></p>'
+                    "<p>{}</p>",
                     order.number,
+                    items,
+                    f"{total:,.2f}",
                     session["url"],
-                    f"{total}",
+                    "The order details are attached." if pdf else "",
                 )
             ),
+            attachments=[pdf_attachment(f"TorqueTrack-{order.number}-order.pdf", pdf)]
+            if pdf
+            else None,
         )
         emailed = sent["sent"]
 

@@ -165,6 +165,17 @@ def test_build_totals_subtracts_a_discount_and_reports_it():
     assert totals["total"] == Decimal("100.00")
 
 
+def test_build_totals_adds_three_percent_on_everything_charged_only_for_credit():
+    # Base: repuestos + core + envío + impuesto, ya descontado el descuento.
+    credit = build_totals(90, 5, 10, 5, discount=10, card_type="CREDIT")
+    debit = build_totals(90, 5, 10, 5, discount=10, card_type="DEBIT")
+
+    assert credit["surcharge"] == Decimal("3.00")
+    assert credit["total"] == Decimal("103.00")
+    assert "surcharge" not in debit
+    assert debit["total"] == Decimal("100.00")
+
+
 def test_serialize_totals_returns_json_numbers():
     assert serialize_totals(build_totals(Decimal("0.1"), Decimal("0.2"), 0, 0)) == {
         "subtotal": 0.1,

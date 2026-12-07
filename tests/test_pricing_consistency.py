@@ -16,7 +16,7 @@ from rest_framework.test import APIClient
 
 from apps.catalog.models import Product
 from apps.checkout.models import Order, Payment
-from apps.checkout.services.payments import create_payment_form
+from apps.checkout.services.payments import choose_card_type, create_payment_form
 from apps.common.numbers import to_cents
 from apps.quotes.models import Quote
 from tests.factories import CHECKOUT_CONTACT, create_staff_user, session_client
@@ -100,7 +100,7 @@ def _staff_client():
     return client
 
 
-def _panel_quote(client, items):
+def _panel_quote(client, items, **extra):
     return client.post(
         "/api/admin/quotes/",
         {
@@ -110,6 +110,7 @@ def _panel_quote(client, items):
             # Fuera de Florida no hay nexo: el total de la cotización queda
             # sin impuesto.
             "shippingAddress": {"state": "OR", "zip": "97201"},
+            **extra,
         },
         format="json",
     )
@@ -173,6 +174,26 @@ def test_gateway_details_exactly_the_payment_amount_of_a_panel_quote(_providers)
     payment = Payment.objects.get(order_id=order_id)
     assert float(payment.amount) == created.json()["quote"]["totals"]["total"] == 63.03
     assert _charged_cents(payment) == to_cents(payment.amount) == 6303
+
+
+@pytest.mark.django_db
+def test_gateway_details_exactly_a_credit_card_payment_with_its_fee(_providers):
+    client = _staff_client()
+    created = _panel_quote(
+        client,
+        [{"title": "Glow Plug", "quantity": 3, "unitPrice": 19.995, "coreCharge": 1.005}],
+        cardType="CREDIT",
+    )
+    quote_id = created.json()["quote"]["id"]
+    order_id = client.post(f"/api/admin/quotes/{quote_id}/convert/").json()["order"]["id"]
+    client.post(f"/api/admin/orders/{order_id}/payment-link/")
+    payment = Payment.objects.get(order_id=order_id)
+
+    assert choose_card_type(payment, "CREDIT", debit_confirmed=False) == {"ok": True}
+
+    payment.refresh_from_db()
+    # 63.03 + 3% (1.89) = 64.92
+    assert _charged_cents(payment) == to_cents(payment.amount) == 6492
 
 
 # --- cantidad ----------------------------------------------------------------

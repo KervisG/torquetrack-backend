@@ -501,6 +501,33 @@ def test_patch_regular_ground_is_free_on_an_unpaid_order():
 
 
 @pytest.mark.django_db
+def test_patch_regular_ground_recomputes_the_credit_card_fee():
+    _insert_user("usr_ship_fee", permissions=["orders.status"])
+    _make_order(
+        data={
+            "shipping": 25,
+            "cardType": "CREDIT",
+            "totals": {
+                "subtotal": 75,
+                "core": 0,
+                "shipping": 25,
+                "tax": 0,
+                "surcharge": 3,
+                "total": 103,
+            },
+        }
+    )
+
+    response = _admin_client("usr_ship_fee").patch(
+        "/api/admin/orders/ord_1/", {"shippingMethod": "GROUND"}, format="json"
+    )
+
+    assert response.status_code == 200
+    totals = Order.objects.get(pk="ord_1").data["totals"]
+    assert (totals["shipping"], totals["surcharge"], totals["total"]) == (0, 2.25, 77.25)
+
+
+@pytest.mark.django_db
 def test_patch_regular_ground_keeps_the_amount_already_charged():
     _insert_user("usr_ship_paid", permissions=["orders.status"])
     _make_order(

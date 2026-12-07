@@ -253,12 +253,14 @@ def _link_cart_to_quote(cart_id, quote_id, quote_number, customer):
     cart.save(update_fields=["data", "updated_at"])
 
 
-_TOTAL_KEYS = ("subtotal", "core", "shipping", "tax", "total")
+# Sin `total` ni `surcharge`: el cliente puede cambiar crédito/débito en el
+# puente de pago, y eso solo mueve el 3% del pedido, no lo vuelve viejo.
+_TOTAL_KEYS = ("subtotal", "core", "shipping", "tax")
 
 
 def _matches_quote(order: Order, quote_data: dict) -> bool:
-    """El pedido cobra exactamente lo cotizado: mismas líneas y mismos
-    totales. Si el staff editó la cotización, el pedido quedó viejo."""
+    """El pedido cobra lo cotizado: mismas líneas y mismas partes del total.
+    Si el staff editó la cotización, el pedido quedó viejo."""
     order_data = order.data or {}
     order_totals = order_data.get("totals") or {}
     quote_totals = quote_data.get("totals") or {}

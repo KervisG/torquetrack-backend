@@ -10,6 +10,7 @@ from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 
 from apps.audit.services import record_activity
+from apps.catalog.services.pricing import card_type_or_none, retotal
 from apps.checkout.models import (
     CoreStatus,
     Order,
@@ -149,13 +150,10 @@ def _with_shipping_method(data: dict, method: str, *, charged: bool) -> dict:
     }
     totals = data.get("totals")
     if isinstance(totals, dict) and method == FREE_SHIPPING_METHOD and not charged:
-        previous_shipping = money_decimal(totals.get("shipping"))
-        next_totals = {**totals, "shipping": money(rate)}
-        if "total" in totals:
-            next_totals["total"] = money(
-                money_decimal(totals.get("total")) - previous_shipping + rate
-            )
-        updated["totals"] = next_totals
+        # Se rearma el total (y el 3% de crédito, que depende del envío).
+        updated["totals"] = retotal(
+            {**totals, "shipping": money(rate)}, card_type_or_none(data.get("cardType"))
+        )
     return updated
 
 
@@ -381,6 +379,9 @@ def create_admin_payment_link(order_id: str) -> dict:
                     "<p>Your TorqueTrack order is ready for secure payment.</p>"
                     "<ul>{}</ul>"
                     "<p><b>Total: ${}</b></p>"
+                    # Aviso exigido por las marcas: el 3% se decide al pagar.
+                    "<p>Credit cards include a 3% processing fee. You choose credit or "
+                    "debit on the payment page, where the final total is shown.</p>"
                     '<p><a href="{}" style="display:inline-block;padding:11px 20px;'
                     "border-radius:4px;background:#0f172a;color:#ffffff;font-weight:700;"
                     'text-decoration:none">Pay now</a></p>'

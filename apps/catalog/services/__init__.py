@@ -34,6 +34,9 @@ from apps.catalog.services.fitment import (
     serialize_application,
 )
 from apps.catalog.services.pricing import (
+    CARD_TYPES,
+    CREDIT_CARD,
+    DEBIT_CARD,
     MAX_STOREFRONT_QUANTITY,
     STOREFRONT_QUANTITY_ERROR,
     InvalidPrice,
@@ -43,12 +46,17 @@ from apps.catalog.services.pricing import (
     PricingError,
     UnpricedProducts,
     build_totals,
+    card_type_or_none,
     parse_quantity,
     price_lines,
+    retotal,
     serialize_totals,
 )
 
 __all__ = [
+    "CARD_TYPES",
+    "CREDIT_CARD",
+    "DEBIT_CARD",
     "InvalidPrice",
     "InvalidQuantity",
     "MAX_STOREFRONT_QUANTITY",
@@ -61,6 +69,7 @@ __all__ = [
     "backfill_product_fitments",
     "build_catalog_export",
     "build_totals",
+    "card_type_or_none",
     "create_admin_brand",
     "create_admin_category",
     "delete_admin_product",
@@ -78,6 +87,7 @@ __all__ = [
     "price_lines",
     "product_price_error",
     "remove_admin_brand_logo",
+    "retotal",
     "serialize_application",
     "serialize_totals",
     "set_admin_brand_active",

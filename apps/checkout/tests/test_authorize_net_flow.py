@@ -35,6 +35,8 @@ def _gateway(settings, db):
 
 
 def _pending_order(order_id="ord_f1", status="PENDING_PAYMENT", total="120.00"):
+    """El pago ya tiene la tarjeta elegida: la pregunta crédito/débito se
+    prueba en `test_payment_card_choice.py`."""
     order = Order.objects.create(
         id=order_id,
         number=f"N-{order_id}",
@@ -48,6 +50,7 @@ def _pending_order(order_id="ord_f1", status="PENDING_PAYMENT", total="120.00"):
         provider="authorize_net",
         status="PENDING",
         amount=Decimal(total),
+        data={"cardConfirmed": True, "cardType": "DEBIT"},
     )
     return order, payment
 

@@ -7,6 +7,7 @@ from django.utils import timezone
 
 from apps.audit.services import record_activity
 from apps.catalog.services.pricing import (
+    CARD_TYPES,
     InvalidPrice,
     InvalidQuantity,
     build_totals,
@@ -248,7 +249,11 @@ def upsert_admin_quote(payload: dict, actor_email: str, *, can_override_tax: boo
     `shippingAddress` guardada. La exención sale solo del `Customer`
     vinculado (`customerId`). Un `taxOverride` solo vale con
     `tax_exemptions.review` (`can_override_tax`, que resuelve la view) y deja
-    `QUOTE_TAX_OVERRIDDEN` en la bitácora."""
+    `QUOTE_TAX_OVERRIDDEN` en la bitácora. `cardType` lo elige el staff:
+    crédito suma el 3% y el correo lo muestra."""
+    card_type = payload.get("cardType")
+    if card_type not in (*CARD_TYPES, None):
+        return error_payload("Card type must be CREDIT or DEBIT", "cardType", status=400)
     customer_id = payload.get("customerId") or None
     customer = find_staff_customer(customer_id) if customer_id else None
     try:
@@ -279,13 +284,16 @@ def upsert_admin_quote(payload: dict, actor_email: str, *, can_override_tax: boo
     except QuoteTaxError as exc:
         return error_payload(exc.message, exc.field, status=exc.status)
     totals = serialize_totals(
-        build_totals(priced.subtotal, priced.core, payload.get("shipping"), tax.amount)
+        build_totals(
+            priced.subtotal, priced.core, payload.get("shipping"), tax.amount, card_type=card_type
+        )
     )
 
     payload = {key: value for key, value in payload.items() if key not in QUOTE_TAX_KEYS}
     payload = {
         **payload,
         "items": items,
+        "cardType": card_type,
         "tax": totals["tax"],
         "shippingAddress": address,
         **tax.fields,

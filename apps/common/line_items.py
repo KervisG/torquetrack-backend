@@ -49,19 +49,22 @@ TOTAL_COLUMNS = {
     "shipping": "shipping_total",
     "tax": "tax_total",
     "discount": "discount_total",
+    "surcharge": "surcharge_total",
     "total": "total",
 }
 
 
 class DocumentTotals(models.Model):
     """Totales de un pedido o cotización. `NULL` es "sin dato": un documento
-    en armado aún no los tiene, y `discount` solo existe si lo hay."""
+    en armado aún no los tiene, y `discount` y `surcharge` (el 3% de tarjeta
+    de crédito) solo existen si los hay."""
 
     subtotal = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     core_total = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     shipping_total = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     tax_total = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     discount_total = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    surcharge_total = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     total = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
 
     class Meta:
@@ -74,7 +77,14 @@ def total_constraints(table: str) -> list:
         models.CheckConstraint(
             condition=models.Q(**{f"{column}__gte": 0}), name=f"{table}_{column}_non_negative"
         )
-        for column in ("subtotal", "core_total", "shipping_total", "tax_total", "discount_total")
+        for column in (
+            "subtotal",
+            "core_total",
+            "shipping_total",
+            "tax_total",
+            "discount_total",
+            "surcharge_total",
+        )
     ]
 
 

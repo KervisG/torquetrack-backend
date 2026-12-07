@@ -413,9 +413,11 @@ class PaymentPageViewExtension(OpenApiViewExtension):
                 summary="Open the hosted payment form",
                 description=(
                     "Public browser route, returns HTML. While the payment is `PENDING` it "
-                    "requests a fresh Authorize.net form token and auto-posts it to the "
-                    "hosted payment form. A paid payment redirects to `/checkout-success`; "
-                    "an unknown one answers 404 and a cancelled or expired one 410."
+                    "first asks for the card type (credit adds a 3% fee, debit must be "
+                    "confirmed), then requests a fresh Authorize.net form token and "
+                    "auto-posts it to the hosted payment form. A paid payment redirects to "
+                    "`/checkout-success`; an unknown one answers 404 and a cancelled or "
+                    "expired one 410."
                 ),
                 auth=[],
                 parameters=[
@@ -433,6 +435,27 @@ class PaymentPageViewExtension(OpenApiViewExtension):
             )
             def get(self, request, payment_id):
                 return super().get(request, payment_id)
+
+            @extend_schema(
+                operation_id="payment_page_card_choice",
+                tags=["storefront"],
+                summary="Choose credit or debit before paying",
+                description=(
+                    "HTML form post with Django CSRF: `cardType` (`CREDIT` or `DEBIT`) and "
+                    "`debitConfirmed=1` for debit. Recomputes the order totals and the "
+                    "payment amount, then redirects (303) back to the payment page."
+                ),
+                auth=[],
+                request=None,
+                responses={
+                    (303, "text/html"): OpenApiResponse(description="Card type saved."),
+                    (400, "text/html"): OpenApiResponse(description="Invalid choice."),
+                    (403, "text/html"): OpenApiResponse(description="CSRF check failed."),
+                    (410, "text/html"): OpenApiResponse(description="Payment no longer open."),
+                },
+            )
+            def post(self, request, payment_id):
+                return super().post(request, payment_id)
 
         return PaymentPageView
 

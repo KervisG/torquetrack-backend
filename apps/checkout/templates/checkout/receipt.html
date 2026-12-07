@@ -101,6 +101,9 @@ fondo blanco y el logo SVG en línea, que WeasyPrint dibuja sin `base_url`.
           <tr><td>Core charge</td><td class="num">${{ totals.core|floatformat:2 }}</td></tr>
           <tr><td>Shipping</td><td class="num">${{ totals.shipping|floatformat:2 }}</td></tr>
           <tr><td>Tax</td><td class="num">${{ totals.tax|floatformat:2 }}</td></tr>
+          {% if totals.surcharge %}
+          <tr><td>Credit card fee (3%)</td><td class="num">${{ totals.surcharge|floatformat:2 }}</td></tr>
+          {% endif %}
           <tr class="grand"><td>Order total (USD)</td><td class="num">${{ totals.total|floatformat:2 }}</td></tr>
           {% if refunded_total is not None %}
           <tr><td>Refunded to date</td><td class="num">-${{ refunded_total|floatformat:2 }}</td></tr>

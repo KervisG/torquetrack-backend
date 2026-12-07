@@ -16,7 +16,14 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.audit.services import record_activity
-from apps.catalog.services.pricing import price_lines
+from apps.catalog.services.pricing import (
+    CARD_TYPES,
+    CREDIT_CARD,
+    DEBIT_CARD,
+    card_type_or_none,
+    price_lines,
+    retotal,
+)
 from apps.checkout.models import Order, OrderPaymentStatus, OrderStatus, Payment, PaymentStatus
 from apps.common.ids import random_id
 from apps.common.links import app_url
@@ -93,6 +100,17 @@ def _line_items(order_data: dict) -> list[dict]:
                     "unitPrice": line.core_charge,
                 }
             )
+    # El recargo va como línea propia para que el detalle sume el `total`.
+    surcharge = money_decimal((order_data.get("totals") or {}).get("surcharge"))
+    if surcharge > 0:
+        lines.append(
+            {
+                "id": "CARD-FEE",
+                "name": "Credit card fee (3%)",
+                "quantity": 1,
+                "unitPrice": surcharge,
+            }
+        )
     return lines
 
 
@@ -153,6 +171,66 @@ def create_payment_form(payment: Payment) -> dict:
         return_url=app_url(f"/checkout-success?order_id={quote(str(order.pk))}"),
         cancel_url=app_url("/checkout?canceled=1"),
     )
+
+
+INVALID_CARD_CHOICE = "Choose credit card or debit card."
+DEBIT_NOT_CONFIRMED = "Please confirm that you are paying with a debit card."
+PAYMENT_NOT_ACTIVE = "This payment link is no longer active."
+
+
+def needs_card_choice(payment: Payment) -> bool:
+    """El puente pregunta crédito o débito una vez por pago: el pago nace sin
+    elegir, aunque el staff haya dejado una elección en la cotización o el
+    pedido (el cliente puede cambiarla)."""
+    return not (payment.data or {}).get("cardConfirmed")
+
+
+def card_choice_totals(payment: Payment) -> dict:
+    """Lo que se cobraría con cada tarjeta, para mostrarlo antes de elegir.
+    `selected` es la elección previa del staff, si la hay."""
+    data = payment.order.data or {}
+    totals = data.get("totals") or {}
+    return {
+        "selected": card_type_or_none(data.get("cardType")),
+        CREDIT_CARD: retotal(totals, CREDIT_CARD),
+        DEBIT_CARD: retotal(totals, DEBIT_CARD),
+    }
+
+
+def choose_card_type(payment: Payment, card_type, *, debit_confirmed: bool) -> dict:
+    """Aplica la tarjeta elegida en el puente: rearma los totales del pedido
+    (crédito suma el 3%) y el monto del pago, y deja el pago confirmado para
+    que el puente abra Authorize.net. Débito exige la confirmación del
+    cliente, porque el tipo de tarjeta no se puede comprobar."""
+    if card_type not in CARD_TYPES:
+        return {"error": INVALID_CARD_CHOICE, "status": 400}
+    if card_type == DEBIT_CARD and not debit_confirmed:
+        return {"error": DEBIT_NOT_CONFIRMED, "status": 400}
+    now = timezone.now()
+    with transaction.atomic():
+        order, payment = lock_order_and_payment(payment)
+        if (
+            order is None
+            or payment.status != PaymentStatus.PENDING
+            or order.status in CLOSED_ORDER_STATUSES
+        ):
+            return {"error": PAYMENT_NOT_ACTIVE, "status": 410}
+        data = order.data or {}
+        totals = retotal(data.get("totals") or {}, card_type)
+        order.data = {**data, "cardType": card_type, "totals": totals}
+        order.updated_at = now
+        order.save(update_fields=["data", "updated_at"])
+        payment.amount = money_decimal(totals["total"])
+        payment.data = {
+            **(payment.data or {}),
+            "cardType": card_type,
+            "cardConfirmed": True,
+            "debitConfirmed": card_type == DEBIT_CARD,
+            "cardConfirmedAt": now.isoformat(),
+        }
+        payment.updated_at = now
+        payment.save(update_fields=["amount", "data", "updated_at"])
+    return {"ok": True}
 
 
 def lock_order_and_payment(payment: Payment) -> tuple[Order | None, Payment]:

@@ -45,6 +45,7 @@ soportan los clientes de correo), pensado para caber en una hoja carta.
   .notes ul { margin: 0; padding-left: 14px; }
   .totals td { padding: 4px 8px; }
   .totals .grand td { border-top: 2px solid #0f172a; font-size: 14px; font-weight: 700; color: #0f172a; padding-top: 7px; }
+  .card-note { font-size: 11px; color: #475569; margin: 6px 8px 0; }
   .actions { margin: 20px 0; }
   .btn { display: inline-block; padding: 11px 20px; border-radius: 4px; text-decoration: none; font-weight: 700; background: #0f172a; color: #ffffff; margin-right: 8px; }
   .btn-outline { background: #ffffff; color: #0f172a; border: 1px solid #0f172a; }
@@ -140,8 +141,17 @@ soportan los clientes de correo), pensado para caber en una hoja carta.
           <tr><td>Core charge</td><td class="num">${{ totals.core|floatformat:2 }}</td></tr>
           <tr><td>Shipping</td><td class="num">${{ totals.shipping|floatformat:2 }}</td></tr>
           <tr><td>Tax</td><td class="num">${{ totals.tax|floatformat:2 }}</td></tr>
+          {% if totals.surcharge %}
+          <tr><td>Credit card fee (3%)</td><td class="num">${{ totals.surcharge|floatformat:2 }}</td></tr>
+          {% endif %}
           <tr class="grand"><td>Total (USD)</td><td class="num">${{ totals.total|floatformat:2 }}</td></tr>
+          {% if card_label %}
+          <tr><td>Payment</td><td class="num">{{ card_label }}</td></tr>
+          {% endif %}
         </table>
+        {% if card_label %}
+        <p class="card-note">Credit cards include a 3% processing fee. You can choose credit or debit when you pay.</p>
+        {% endif %}
       </td>
     </tr>
   </table>

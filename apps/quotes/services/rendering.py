@@ -12,6 +12,9 @@ from apps.common.numbers import money
 from apps.quotes.models import Quote
 from apps.quotes.services.lifecycle import effective_quote_status
 
+# El tipo de tarjeta que eligió el staff; el cliente lo confirma al pagar.
+CARD_LABELS = {"CREDIT": "Credit card", "DEBIT": "Debit card"}
+
 
 def public_quote_url(token: str) -> str:
     """El cliente recibe la página del SPA, nunca el endpoint HTML de la API."""
@@ -105,6 +108,7 @@ def render_quote_html(
             "for_email": for_email,
             "email_logo_url": email_logo_url() if for_email else "",
             "greeting_name": greeting_name,
+            "card_label": CARD_LABELS.get(quote.get("cardType"), ""),
             **_company_contact(),
         },
     )

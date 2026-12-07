@@ -10,9 +10,11 @@ from django.utils import timezone
 
 from apps.audit.services import record_activity
 from apps.catalog.services.pricing import (
+    CARD_TYPES,
     InvalidPrice,
     InvalidQuantity,
     build_totals,
+    card_type_or_none,
     price_lines,
     serialize_totals,
 )
@@ -58,6 +60,7 @@ INVALID_CUSTOMER = "Customer must be an object with text fields"
 INVALID_VEHICLE = "Vehicle must be an object with text fields"
 CUSTOMER_NAME_REQUIRED = "Customer name is required"
 INVALID_EMAIL = "Enter a valid email address"
+INVALID_CARD_TYPE = "Card type must be CREDIT or DEBIT"
 FIELD_TOO_LONG = "Text fields must be 200 characters or fewer"
 ITEMS_REQUIRED = "Add at least one item"
 INVALID_QUANTITY = "Item quantity must be a whole number of at least 1"
@@ -137,9 +140,12 @@ def edit_admin_order(
     guardado sin `taxOverride` descarta el override anterior.
 
     Los pagos PENDING se cancelan y un `PENDING_PAYMENT` vuelve a `OPEN`: el
-    link ya enviado cobraría el total viejo."""
+    link ya enviado cobraría el total viejo. `cardType` (crédito suma el 3%)
+    es opcional: sin la clave se conserva el guardado."""
     if not isinstance(payload, dict):
         return error_payload(INVALID_BODY, status=400)
+    if "cardType" in payload and payload["cardType"] not in (*CARD_TYPES, None):
+        return error_payload(INVALID_CARD_TYPE, "cardType", status=400)
     try:
         customer = _parse_customer(payload.get("customer"))
         vehicle = _parse_vehicle(payload.get("vehicle"))
@@ -175,6 +181,11 @@ def edit_admin_order(
         return {"error": ORDER_NOT_EDITABLE, "status": 409}
     shipping = order.shipping_total or ZERO
     discount = order.discount_total or ZERO
+    card_type = (
+        payload["cardType"]
+        if "cardType" in payload
+        else card_type_or_none((order.data or {}).get("cardType"))
+    )
     now = timezone.now()
     try:
         address = parse_shipping_address(payload.get("shippingAddress"))
@@ -192,7 +203,7 @@ def edit_admin_order(
     except QuoteTaxError as exc:
         return error_payload(exc.message, exc.field, status=exc.status)
     totals = serialize_totals(
-        build_totals(priced.subtotal, priced.core, shipping, tax.amount, discount)
+        build_totals(priced.subtotal, priced.core, shipping, tax.amount, discount, card_type)
     )
 
     with transaction.atomic():
@@ -221,6 +232,7 @@ def edit_admin_order(
                 **vehicle,
             },
             "items": items,
+            "cardType": card_type,
             "shippingAddress": address,
             "tax": totals["tax"],
             **tax.fields,

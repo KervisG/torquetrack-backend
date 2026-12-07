@@ -145,6 +145,39 @@ def test_edit_replaces_contents_and_recalculates_totals(taxjar_seven):
 
 
 @pytest.mark.django_db
+def test_edit_with_a_credit_card_adds_three_percent(taxjar_seven):
+    _insert_order()
+    client = _staff("usr_edit", "orders.status")
+
+    response = _put(client, _body(cardType="CREDIT"))
+
+    assert response.status_code == 200
+    assert response.json()["totals"] == {
+        "subtotal": 100.0,
+        "core": 20.0,
+        "shipping": 25.0,
+        "tax": 7.0,
+        "surcharge": 4.56,
+        "total": 156.56,
+    }
+    assert Order.objects.get(pk="ord_edit").data["cardType"] == "CREDIT"
+
+
+@pytest.mark.django_db
+def test_edit_without_card_type_keeps_the_saved_one(taxjar_seven):
+    order = _insert_order()
+    order.data = {**order.data, "cardType": "CREDIT"}
+    order.save(update_fields=["data"])
+    client = _staff("usr_edit", "orders.status")
+
+    response = _put(client, _body())
+
+    assert response.status_code == 200
+    assert response.json()["totals"]["surcharge"] == 4.56
+    assert Order.objects.get(pk="ord_edit").data["cardType"] == "CREDIT"
+
+
+@pytest.mark.django_db
 def test_edit_cancels_pending_payments_and_reopens_order(taxjar_seven):
     order = _insert_order(status="PENDING_PAYMENT")
     Payment.objects.create(

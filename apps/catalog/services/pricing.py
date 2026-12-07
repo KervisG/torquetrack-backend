@@ -190,10 +190,27 @@ def price_lines(
     )
 
 
-def build_totals(subtotal, core, shipping=0, tax=0, discount=0) -> dict[str, Decimal]:
+CREDIT_CARD = "CREDIT"
+DEBIT_CARD = "DEBIT"
+CARD_TYPES = (CREDIT_CARD, DEBIT_CARD)
+# Visa limita el recargo a crédito al 3% y lo prohíbe en débito y prepagas.
+CREDIT_CARD_SURCHARGE_RATE = Decimal("0.03")
+
+
+def card_type_or_none(value) -> str | None:
+    """`cardType` guardado o recibido; cualquier otro valor es "sin elegir"."""
+    return value if value in CARD_TYPES else None
+
+
+def build_totals(
+    subtotal, core, shipping=0, tax=0, discount=0, card_type=None
+) -> dict[str, Decimal]:
     """Único cálculo de totales: cada monto y el total redondeados con
-    `money_decimal`. `discount` solo aparece si no es cero, así los totales
-    guardados conservan sus cinco claves."""
+    `money_decimal`. `discount` y `surcharge` solo aparecen si no son cero,
+    así los totales guardados conservan sus cinco claves.
+
+    Con `card_type` de crédito se suma el 3% sobre todo lo que se cobra
+    (repuestos, core, envío e impuesto, ya descontado el descuento)."""
     amounts = {
         "subtotal": money_decimal(subtotal),
         "core": money_decimal(core),
@@ -201,10 +218,29 @@ def build_totals(subtotal, core, shipping=0, tax=0, discount=0) -> dict[str, Dec
         "tax": money_decimal(tax),
     }
     discount = money_decimal(discount)
-    total = sum(amounts.values(), ZERO) - discount
+    total = money_decimal(sum(amounts.values(), ZERO) - discount)
     if discount:
         amounts["discount"] = discount
+    if card_type == CREDIT_CARD and total > 0:
+        surcharge = money_decimal(total * CREDIT_CARD_SURCHARGE_RATE)
+        amounts["surcharge"] = surcharge
+        total += surcharge
     return {**amounts, "total": money_decimal(total)}
+
+
+def retotal(totals: dict, card_type=None) -> dict[str, float]:
+    """Rearma `total` y `surcharge` desde las partes ya guardadas, para cuando
+    cambia el envío o el tipo de tarjeta sin tocar las líneas."""
+    return serialize_totals(
+        build_totals(
+            totals.get("subtotal") or 0,
+            totals.get("core") or 0,
+            totals.get("shipping") or 0,
+            totals.get("tax") or 0,
+            totals.get("discount") or 0,
+            card_type,
+        )
+    )
 
 
 def serialize_totals(totals: dict) -> dict[str, float]:

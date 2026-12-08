@@ -75,6 +75,18 @@ class SupplierSuggestionSerializer(serializers.Serializer):
     name = serializers.CharField()
     email = serializers.CharField()
     phone = serializers.CharField()
+    contactName = serializers.CharField()
+
+
+class SupplierWriteSerializer(serializers.Serializer):
+    name = serializers.CharField()
+    email = serializers.EmailField(required=False, allow_blank=True)
+    phone = serializers.CharField(required=False, allow_blank=True)
+    contactName = serializers.CharField(required=False, allow_blank=True)
+
+
+class SupplierSerializer(SupplierSuggestionSerializer):
+    id = serializers.CharField()
 
 
 class PurchaseOrderSuggestionsSerializer(serializers.Serializer):

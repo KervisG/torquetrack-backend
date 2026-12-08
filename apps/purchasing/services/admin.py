@@ -1,5 +1,5 @@
-"""Órdenes de compra del panel. El proveedor es texto libre: las sugerencias
-salen de las órdenes anteriores, no de un catálogo."""
+"""Órdenes de compra del panel. La orden guarda una copia de los datos del
+proveedor; las sugerencias salen de la lista de proveedores guardados."""
 from __future__ import annotations
 
 from django.core.exceptions import ValidationError
@@ -18,6 +18,7 @@ from apps.purchasing.models import (
     PurchaseOrderItem,
     PurchaseOrderStatus,
     ShipToType,
+    Supplier,
 )
 
 NOT_FOUND = "Purchase order not found"
@@ -41,7 +42,6 @@ STATUS_TRANSITIONS = {
     PurchaseOrderStatus.DRAFT: {PurchaseOrderStatus.CANCELLED},
     PurchaseOrderStatus.SENT: {PurchaseOrderStatus.RECEIVED, PurchaseOrderStatus.CANCELLED},
 }
-SUGGESTION_LIMIT = 50
 
 
 def serialize_purchase_order(po: PurchaseOrder) -> dict:
@@ -264,21 +264,17 @@ def change_purchase_order_status(po_id: str, payload, actor_email: str) -> dict:
 
 
 def purchase_order_suggestions() -> dict:
-    """Proveedores ya usados (el más reciente primero, sin repetir nombre) y
-    la última dirección de bodega, para prellenar una orden nueva."""
-    suppliers = []
-    seen = set()
-    rows = PurchaseOrder.objects.values_list(
-        "supplier_name", "supplier_email", "supplier_phone"
-    ).order_by("-created_at")
-    for name, email, phone in rows.iterator():
-        key = name.strip().lower()
-        if key in seen:
-            continue
-        seen.add(key)
-        suppliers.append({"name": name, "email": email, "phone": phone})
-        if len(suppliers) >= SUGGESTION_LIMIT:
-            break
+    """Proveedores guardados y la última dirección de bodega, para prellenar
+    una orden nueva."""
+    suppliers = [
+        {
+            "name": supplier.name,
+            "email": supplier.email,
+            "phone": supplier.phone,
+            "contactName": supplier.contact_name,
+        }
+        for supplier in Supplier.objects.all()
+    ]
     warehouse = (
         PurchaseOrder.objects.filter(ship_to_type=ShipToType.WAREHOUSE)
         .order_by("-created_at")

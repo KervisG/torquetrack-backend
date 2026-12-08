@@ -6,6 +6,8 @@ from apps.purchasing.views.admin import (
     PurchaseOrderStatusView,
     PurchaseOrderSuggestionsView,
     PurchaseOrderTrackingView,
+    SupplierDetailView,
+    SupplierListCreateView,
 )
 
 __all__ = [
@@ -16,4 +18,6 @@ __all__ = [
     "PurchaseOrderStatusView",
     "PurchaseOrderSuggestionsView",
     "PurchaseOrderTrackingView",
+    "SupplierDetailView",
+    "SupplierListCreateView",
 ]

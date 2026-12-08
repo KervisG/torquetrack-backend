@@ -4,5 +4,6 @@ from apps.purchasing.models.purchase_order import (
     PurchaseOrderStatus,
     ShipToType,
 )
+from apps.purchasing.models.supplier import Supplier
 
-__all__ = ["PurchaseOrder", "PurchaseOrderItem", "PurchaseOrderStatus", "ShipToType"]
+__all__ = ["PurchaseOrder", "PurchaseOrderItem", "PurchaseOrderStatus", "ShipToType", "Supplier"]

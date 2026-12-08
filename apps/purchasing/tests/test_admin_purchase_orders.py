@@ -9,7 +9,7 @@ import pytest
 from django.utils import timezone
 
 from apps.checkout.models import Order
-from apps.purchasing.models import PurchaseOrder, PurchaseOrderStatus
+from apps.purchasing.models import PurchaseOrder, PurchaseOrderStatus, Supplier
 from tests.factories import activity_count, create_staff_user, session_client
 from tests.fakes import forbid_resend, install_resend
 
@@ -264,14 +264,14 @@ def test_tracking_needs_a_sent_po():
     assert PurchaseOrder.objects.get(pk=po["id"]).tracking_number is None
 
 
-def test_suggestions_list_used_suppliers_once_and_the_last_warehouse():
+def test_suggestions_list_saved_suppliers_and_the_last_warehouse():
     client = _client()
-    _create(client, supplierName="Diesel Supply Co")
-    _create(client, supplierName="diesel supply co")
-    _create(client, supplierName="Turbo World", shipToType="CUSTOMER", shipTo=CUSTOMER_ADDRESS)
+    Supplier.objects.create(id="SUP1", name="Turbo World", email="t@w.example", contact_name="Tom")
+    _create(client, supplierName="Unsaved Supplier")
 
     data = client.get(f"{URL}suggestions/").json()
 
-    names = [supplier["name"] for supplier in data["suppliers"]]
-    assert names == ["Turbo World", "diesel supply co"]
+    assert data["suppliers"] == [
+        {"name": "Turbo World", "email": "t@w.example", "phone": "", "contactName": "Tom"}
+    ]
     assert data["warehouseAddress"]["address1"] == "1 Dock St"

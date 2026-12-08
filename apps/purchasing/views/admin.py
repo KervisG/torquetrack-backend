@@ -8,15 +8,19 @@ from apps.purchasing.services import (
     NOT_FOUND,
     change_purchase_order_status,
     create_purchase_order,
+    create_supplier,
     delete_purchase_order,
+    delete_supplier,
     get_purchase_order,
     list_purchase_orders,
+    list_suppliers,
     purchase_order_suggestions,
     render_purchase_order_pdf,
     send_purchase_order,
     serialize_purchase_order,
     update_purchase_order,
     update_purchase_order_tracking,
+    update_supplier,
 )
 from apps.roles.permissions import HasRolePermission
 from config.responses import service_response
@@ -111,3 +115,21 @@ class PurchaseOrderPdfView(APIView):
         response = HttpResponse(pdf, content_type="application/pdf")
         response["Content-Disposition"] = f'attachment; filename="TorqueTrack-{po.number}.pdf"'
         return response
+
+
+class SupplierListCreateView(_ReadOrManage):
+    def get(self, request):
+        return Response(list_suppliers())
+
+    def post(self, request):
+        return service_response(
+            create_supplier(request.data, request.user.email), success_status=201
+        )
+
+
+class SupplierDetailView(_ReadOrManage):
+    def put(self, request, supplier_id):
+        return service_response(update_supplier(supplier_id, request.data, request.user.email))
+
+    def delete(self, request, supplier_id):
+        return service_response(delete_supplier(supplier_id, request.user.email))

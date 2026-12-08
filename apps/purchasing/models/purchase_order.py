@@ -1,5 +1,5 @@
 """Orden de compra a un proveedor. Sin precios: el proveedor cotiza aparte.
-El proveedor es texto libre en cada orden; no hay catálogo de proveedores."""
+La orden copia los datos del proveedor: no depende de la lista `Supplier`."""
 from urllib.parse import quote
 
 from django.db import models

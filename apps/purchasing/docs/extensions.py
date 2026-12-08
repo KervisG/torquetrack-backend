@@ -9,6 +9,8 @@ from apps.purchasing.docs.schemas import (
     PurchaseOrderTrackingRequestSerializer,
     PurchaseOrderTrackingResponseSerializer,
     PurchaseOrderWriteSerializer,
+    SupplierSerializer,
+    SupplierWriteSerializer,
 )
 from apps.roles.docs.schemas import ErrorResponseSerializer, OkResponseSerializer
 
@@ -16,6 +18,9 @@ ERR = OpenApiResponse(ErrorResponseSerializer)
 PO = OpenApiResponse(PurchaseOrderSerializer)
 PO_ID = OpenApiParameter("po_id", str, OpenApiParameter.PATH)
 TAG = "admin: purchase orders"
+SUPPLIER_TAG = "admin: suppliers"
+SUPPLIER = OpenApiResponse(SupplierSerializer)
+SUPPLIER_ID = OpenApiParameter("supplier_id", str, OpenApiParameter.PATH)
 VIEWS = "apps.purchasing.views.admin"
 
 
@@ -58,7 +63,7 @@ class PurchaseOrderSuggestionsViewExtension(OpenApiViewExtension):
             @extend_schema(
                 operation_id="admin_purchase_order_suggestions",
                 tags=[TAG],
-                summary="Suppliers used before and the last warehouse address",
+                summary="Saved suppliers and the last warehouse address",
                 responses={200: PurchaseOrderSuggestionsSerializer, 403: ERR},
             )
             def get(self, request):
@@ -199,3 +204,60 @@ class PurchaseOrderPdfViewExtension(OpenApiViewExtension):
                 return super().get(request, po_id)
 
         return PurchaseOrderPdfView
+
+
+class SupplierListCreateViewExtension(OpenApiViewExtension):
+    target_class = f"{VIEWS}.SupplierListCreateView"
+
+    def view_replacement(self):
+        class SupplierListCreateView(self.target_class):
+            @extend_schema(
+                operation_id="admin_suppliers_list",
+                tags=[SUPPLIER_TAG],
+                summary="List saved suppliers by name",
+                responses={200: SupplierSerializer(many=True), 403: ERR},
+            )
+            def get(self, request):
+                return super().get(request)
+
+            @extend_schema(
+                operation_id="admin_suppliers_create",
+                tags=[SUPPLIER_TAG],
+                summary="Save a supplier",
+                request=SupplierWriteSerializer,
+                responses={201: SUPPLIER, 400: ERR, 403: ERR, 409: ERR},
+            )
+            def post(self, request):
+                return super().post(request)
+
+        return SupplierListCreateView
+
+
+class SupplierDetailViewExtension(OpenApiViewExtension):
+    target_class = f"{VIEWS}.SupplierDetailView"
+
+    def view_replacement(self):
+        class SupplierDetailView(self.target_class):
+            @extend_schema(
+                operation_id="admin_supplier_update",
+                tags=[SUPPLIER_TAG],
+                summary="Edit a supplier",
+                parameters=[SUPPLIER_ID],
+                request=SupplierWriteSerializer,
+                responses={200: SUPPLIER, 400: ERR, 403: ERR, 404: ERR, 409: ERR},
+            )
+            def put(self, request, supplier_id):
+                return super().put(request, supplier_id)
+
+            @extend_schema(
+                operation_id="admin_supplier_delete",
+                tags=[SUPPLIER_TAG],
+                summary="Delete a supplier",
+                description="Purchase orders keep their own copy of the supplier details.",
+                parameters=[SUPPLIER_ID],
+                responses={200: OpenApiResponse(OkResponseSerializer), 403: ERR, 404: ERR},
+            )
+            def delete(self, request, supplier_id):
+                return super().delete(request, supplier_id)
+
+        return SupplierDetailView

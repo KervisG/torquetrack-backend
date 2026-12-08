@@ -8,9 +8,17 @@ from apps.purchasing.views import (
     PurchaseOrderStatusView,
     PurchaseOrderSuggestionsView,
     PurchaseOrderTrackingView,
+    SupplierDetailView,
+    SupplierListCreateView,
 )
 
 urlpatterns = [
+    path("admin/suppliers/", SupplierListCreateView.as_view(), name="admin-suppliers"),
+    path(
+        "admin/suppliers/<str:supplier_id>/",
+        SupplierDetailView.as_view(),
+        name="admin-supplier",
+    ),
     path(
         "admin/purchase-orders/",
         PurchaseOrderListCreateView.as_view(),

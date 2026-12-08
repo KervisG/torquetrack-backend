@@ -307,3 +307,81 @@ def test_tax_override_with_permission_is_saved_and_audited(forbid_taxjar):
     assert data["taxSource"] == "manual"
     assert data["taxOverride"]["reason"] == "Agreed with customer"
     assert activity_count(action="ORDER_TAX_OVERRIDDEN", entity_id="ord_edit") == 1
+
+
+# --- Processing: solo precios y números de parte --------------------------------
+
+
+def _put_prices(client, items, order_id="ord_edit"):
+    return client.put(
+        f"/api/admin/orders/{order_id}/prices/", {"items": items}, content_type="application/json"
+    )
+
+
+@pytest.mark.django_db
+def test_processing_order_changes_prices_keeping_the_tax_and_recomputing_the_card_fee(
+    forbid_taxjar,
+):
+    order = _insert_order(status="PROCESSING")
+    order.data = {**order.data, "cardType": "CREDIT"}
+    order.save(update_fields=["data"])
+    Payment.objects.create(
+        id="PAY_OLD", order=order, provider="authorize_net", status="PENDING", amount=76
+    )
+    client = _staff("usr_edit", "orders.status")
+
+    response = _put_prices(client, [{"partNumber": "NEW-1", "unitPrice": 80}])
+
+    assert response.status_code == 200
+    # 80 + 25 de envío + 1 de impuesto fijo = 106; 3% de crédito = 3.18.
+    assert response.json() == {
+        "ok": True,
+        "totals": {
+            "subtotal": 80.0,
+            "core": 0.0,
+            "shipping": 25.0,
+            "tax": 1.0,
+            "surcharge": 3.18,
+            "total": 109.18,
+        },
+    }
+    data = Order.objects.get(pk="ord_edit").data
+    (item,) = data["items"]
+    assert (item["title"], item["partNumber"], item["quantity"], item["unitPrice"]) == (
+        "Old part",
+        "NEW-1",
+        1,
+        80.0,
+    )
+    assert data["customer"]["name"] == "Old Name"
+    assert Payment.objects.get(pk="PAY_OLD").status == "CANCELLED"
+    assert activity_count(action="ORDER_PRICES_EDITED", entity_id="ord_edit") == 1
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "fields",
+    [{"status": "OPEN"}, {"status": "PROCESSING", "payment_status": "PAID"}],
+)
+def test_prices_only_change_on_unpaid_processing_orders(fields, forbid_taxjar):
+    _insert_order(**fields)
+    client = _staff("usr_edit", "orders.status")
+
+    response = _put_prices(client, [{"partNumber": "NEW-1", "unitPrice": 80}])
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "error": "Only unpaid processing orders that have not shipped can change prices"
+    }
+    assert Order.objects.get(pk="ord_edit").data["items"][0]["unitPrice"] == 50
+
+
+@pytest.mark.django_db
+def test_prices_need_one_entry_per_existing_line(forbid_taxjar):
+    _insert_order(status="PROCESSING")
+    client = _staff("usr_edit", "orders.status")
+
+    response = _put_prices(client, [{"unitPrice": 80}, {"unitPrice": 10}])
+
+    assert response.status_code == 400
+    assert response.json()["error"] == "Send a part number and price for each line of the order"

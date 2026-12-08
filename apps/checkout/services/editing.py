@@ -65,6 +65,10 @@ FIELD_TOO_LONG = "Text fields must be 200 characters or fewer"
 ITEMS_REQUIRED = "Add at least one item"
 INVALID_QUANTITY = "Item quantity must be a whole number of at least 1"
 INVALID_PRICE = "Item prices must be amounts of 0 or more"
+# En Processing el pedido ya está armado: solo cambian precio y número de parte.
+PRICE_EDITABLE_ORDER_STATUSES = (OrderStatus.PROCESSING,)
+ORDER_PRICES_NOT_EDITABLE = "Only unpaid processing orders that have not shipped can change prices"
+PRICE_LINES_MISMATCH = "Send a part number and price for each line of the order"
 
 CUSTOMER_FIELDS = (
     "name",
@@ -276,6 +280,90 @@ def edit_admin_order(
             },
         )
     return {"ok": True, "status": locked.status, "totals": totals}
+
+
+def _prices_editable(order: Order) -> bool:
+    return (
+        order.payment_status == OrderPaymentStatus.UNPAID
+        and order.status in PRICE_EDITABLE_ORDER_STATUSES
+        and order.fulfillment_status == FulfillmentStatus.UNFULFILLED
+    )
+
+
+def edit_admin_order_prices(order_id: str, payload, actor_email: str) -> dict:
+    """Cambia solo `partNumber` y `unitPrice` de las líneas de un pedido en
+    Processing, en el mismo orden en que están. Cantidades, líneas, cliente y
+    dirección no cambian: para eso se duplica el pedido.
+
+    El impuesto guardado NO se recalcula (decisión del negocio: ya se lo
+    cotizó al cliente); el 3% de crédito sí, porque es un porcentaje del
+    total. Los links de pago abiertos se cancelan: cobrarían el total viejo."""
+    changes = payload.get("items") if isinstance(payload, dict) else None
+    if not isinstance(changes, list) or not all(isinstance(line, dict) for line in changes):
+        return error_payload(PRICE_LINES_MISMATCH, "items", status=400)
+
+    now = timezone.now()
+    with transaction.atomic():
+        order = Order.objects.select_for_update().filter(pk=order_id).first()
+        if order is None:
+            return {"error": "Order not found", "status": 404}
+        if not _prices_editable(order):
+            return {"error": ORDER_PRICES_NOT_EDITABLE, "status": 409}
+        data = order.data or {}
+        current = data.get("items") or []
+        if len(changes) != len(current):
+            return error_payload(PRICE_LINES_MISMATCH, "items", status=400)
+        lines = [
+            {
+                **line,
+                "partNumber": str(change.get("partNumber") or "").strip(),
+                "unitPrice": change.get("unitPrice"),
+            }
+            for line, change in zip(current, changes)
+        ]
+        try:
+            priced = price_lines(lines, allow_custom_price=True, max_quantity=None)
+        except (InvalidPrice, InvalidQuantity):
+            return error_payload(INVALID_PRICE, "unitPrice", status=400)
+        items = [
+            {
+                **line.item,
+                "quantity": line.quantity,
+                "unitPrice": money(line.unit_price),
+                "coreCharge": money(line.core_charge),
+            }
+            for line in priced.lines
+        ]
+        totals = serialize_totals(
+            build_totals(
+                priced.subtotal,
+                priced.core,
+                order.shipping_total or ZERO,
+                order.tax_total or ZERO,
+                order.discount_total or ZERO,
+                card_type_or_none(data.get("cardType")),
+            )
+        )
+        previous_total = (data.get("totals") or {}).get("total")
+        order.data = {
+            **data,
+            "items": items,
+            "totals": totals,
+            "editedAt": now.isoformat(),
+            "editedBy": actor_email,
+        }
+        order.updated_at = now
+        order.save(update_fields=["data", "updated_at"])
+        cancel_pending_payments(order, "ORDER_EDITED")
+
+    record_activity(
+        actor=actor_email,
+        action="ORDER_PRICES_EDITED",
+        entity_type="ORDER",
+        entity_id=order.pk,
+        data={"number": order.number, "total": totals["total"], "previousTotal": previous_total},
+    )
+    return {"ok": True, "totals": totals}
 
 
 def duplicate_admin_order(order_id: str, actor_email: str) -> dict:

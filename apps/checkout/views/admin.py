@@ -10,8 +10,11 @@ from apps.checkout.services import (
     add_order_note,
     create_admin_payment_link,
     delete_admin_order,
+    delete_order_note,
     duplicate_admin_order,
     edit_admin_order,
+    edit_admin_order_prices,
+    edit_order_note,
     list_admin_orders,
     patch_admin_order,
     refund_order,
@@ -169,3 +172,26 @@ class AdminOrderNotesView(APIView):
 
     def post(self, request, order_id):
         return service_response(add_order_note(order_id, request.data, request.user.email))
+
+
+class AdminOrderPricesView(APIView):
+    permission_classes = [HasRolePermission]
+    required_permission = "orders.status"
+
+    def put(self, request, order_id):
+        return service_response(
+            edit_admin_order_prices(order_id, request.data, request.user.email)
+        )
+
+
+class AdminOrderNoteView(APIView):
+    permission_classes = [HasRolePermission]
+    required_permission = "order_notes.manage"
+
+    def patch(self, request, order_id, note_id):
+        return service_response(
+            edit_order_note(order_id, note_id, request.data, request.user.email)
+        )
+
+    def delete(self, request, order_id, note_id):
+        return service_response(delete_order_note(order_id, note_id, request.user.email))

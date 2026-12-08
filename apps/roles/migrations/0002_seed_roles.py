@@ -38,6 +38,7 @@ STAFF_PERMISSIONS = [
     ),
     ("cores.manage", "checkout", "order", "manage_cores", "Can manage cores"),
     ("returns.manage", "checkout", "order", "manage_returns", "Can manage returns"),
+    ("order_notes.manage", "checkout", "order", "manage_notes", "Can manage order notes"),
     ("customers.view", "customers", "customer", "view_customer", "Can view customer"),
     ("customers.edit", "customers", "customer", "change_customer", "Can change customer"),
     ("customers.delete", "customers", "customer", "delete_customer", "Can delete customer"),

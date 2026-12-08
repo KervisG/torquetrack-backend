@@ -523,7 +523,8 @@ def test_session_reports_every_catalog_permission_for_full_access():
     assert user["isStaff"] is True
     assert user["role"]["fullAccess"] is True
     assert "users.manage" in user["permissions"]
-    assert len(user["permissions"]) == 26
+    assert "order_notes.manage" in user["permissions"]
+    assert len(user["permissions"]) == 27
 
 
 @pytest.mark.django_db

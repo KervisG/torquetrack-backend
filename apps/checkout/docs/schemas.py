@@ -168,3 +168,29 @@ class OrderNoteSerializer(serializers.Serializer):
 
 class OrderNoteResponseSerializer(serializers.Serializer):
     note = OrderNoteSerializer()
+
+
+class OrderPriceLineSerializer(serializers.Serializer):
+    partNumber = serializers.CharField(allow_blank=True)
+    unitPrice = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0)
+
+
+class OrderPricesRequestSerializer(serializers.Serializer):
+    items = OrderPriceLineSerializer(
+        many=True, help_text="One entry per existing line, in the same order."
+    )
+
+
+class OrderTotalsSerializer(serializers.Serializer):
+    subtotal = serializers.FloatField()
+    core = serializers.FloatField()
+    shipping = serializers.FloatField()
+    tax = serializers.FloatField()
+    discount = serializers.FloatField(required=False)
+    surcharge = serializers.FloatField(required=False, help_text="3% credit card fee.")
+    total = serializers.FloatField()
+
+
+class OrderPricesResponseSerializer(serializers.Serializer):
+    ok = serializers.BooleanField()
+    totals = OrderTotalsSerializer()

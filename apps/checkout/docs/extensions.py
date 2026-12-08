@@ -13,13 +13,15 @@ from apps.checkout.docs.schemas import (
     OrderNoteRequestSerializer,
     OrderNoteResponseSerializer,
     OrderPatchSerializer,
+    OrderPricesRequestSerializer,
+    OrderPricesResponseSerializer,
     OrderSummarySerializer,
     PaymentLinkSerializer,
     RefundRequestSerializer,
     RefundSerializer,
     WebhookAckSerializer,
 )
-from apps.roles.docs.schemas import ErrorResponseSerializer
+from apps.roles.docs.schemas import ErrorResponseSerializer, OkResponseSerializer
 
 ADMIN_ORDERS_TAG = "admin: orders"
 
@@ -472,7 +474,8 @@ class AdminOrderNotesViewExtension(OpenApiViewExtension):
                 description=(
                     "Requires `orders.status`. Appends a staff-only note (where the part "
                     "was ordered, verifications, follow-up) to the order.\n\n"
-                    "- Notes are append-only and keep the author email and timestamp.\n"
+                    "- Notes keep the author email and timestamp; only `order_notes.manage` "
+                    "can edit or delete them.\n"
                     "- They are returned as `internalNotes` by the admin orders list and "
                     "never by the customer portal.\n"
                     "- Logs `ORDER_NOTE_ADDED` in the activity log."
@@ -503,3 +506,104 @@ class AdminOrderNotesViewExtension(OpenApiViewExtension):
                 return super().post(request, order_id)
 
         return AdminOrderNotesView
+
+
+class AdminOrderNoteViewExtension(OpenApiViewExtension):
+    target_class = "apps.checkout.views.admin.AdminOrderNoteView"
+
+    def view_replacement(self):
+        path_params = [
+            OpenApiParameter("order_id", str, OpenApiParameter.PATH, description="Order id."),
+            OpenApiParameter("note_id", str, OpenApiParameter.PATH, description="Note id."),
+        ]
+        forbidden = OpenApiResponse(
+            ErrorResponseSerializer,
+            description="No staff session, missing `order_notes.manage`, or CSRF.",
+        )
+        not_found = OpenApiResponse(
+            ErrorResponseSerializer, description="`Order not found` or `Note not found`."
+        )
+
+        class AdminOrderNoteView(self.target_class):
+            @extend_schema(
+                operation_id="admin_order_note_update",
+                tags=[ADMIN_ORDERS_TAG],
+                summary="Edit an internal note",
+                description=(
+                    "Requires `order_notes.manage`. Replaces the note text; the author and "
+                    "date stay and `editedBy`/`editedAt` are added. Logs "
+                    "`ORDER_NOTE_EDITED` with the previous text."
+                ),
+                parameters=path_params,
+                request=OrderNoteRequestSerializer,
+                examples=[ex.ORDER_NOTE_REQUEST],
+                responses={
+                    200: OrderNoteResponseSerializer,
+                    400: OpenApiResponse(
+                        ErrorResponseSerializer,
+                        examples=[ex.NOTE_REQUIRED, ex.NOTE_TOO_LONG],
+                    ),
+                    403: forbidden,
+                    404: not_found,
+                },
+            )
+            def patch(self, request, order_id, note_id):
+                return super().patch(request, order_id, note_id)
+
+            @extend_schema(
+                operation_id="admin_order_note_delete",
+                tags=[ADMIN_ORDERS_TAG],
+                summary="Delete an internal note",
+                description=(
+                    "Requires `order_notes.manage`. Logs `ORDER_NOTE_DELETED` with the "
+                    "deleted text and its author."
+                ),
+                parameters=path_params,
+                request=None,
+                responses={200: OkResponseSerializer, 403: forbidden, 404: not_found},
+            )
+            def delete(self, request, order_id, note_id):
+                return super().delete(request, order_id, note_id)
+
+        return AdminOrderNoteView
+
+
+class AdminOrderPricesViewExtension(OpenApiViewExtension):
+    target_class = "apps.checkout.views.admin.AdminOrderPricesView"
+
+    def view_replacement(self):
+        class AdminOrderPricesView(self.target_class):
+            @extend_schema(
+                operation_id="admin_order_prices_update",
+                tags=[ADMIN_ORDERS_TAG],
+                summary="Change prices and part numbers of a processing order",
+                description=(
+                    "Requires `orders.status`. Only for unpaid, unshipped orders in "
+                    "`PROCESSING`. Lines, quantities, customer and address stay as they are "
+                    "(duplicate the order to change those). The saved tax is kept, not "
+                    "recalculated; the 3% credit card fee is recalculated. Cancels open "
+                    "payment links and logs `ORDER_PRICES_EDITED`."
+                ),
+                parameters=[
+                    OpenApiParameter(
+                        "order_id", str, OpenApiParameter.PATH, description="Order id."
+                    )
+                ],
+                request=OrderPricesRequestSerializer,
+                responses={
+                    200: OrderPricesResponseSerializer,
+                    400: OpenApiResponse(ErrorResponseSerializer, description="Invalid lines."),
+                    403: OpenApiResponse(
+                        ErrorResponseSerializer,
+                        description="No staff session, missing `orders.status`, or CSRF.",
+                    ),
+                    404: OpenApiResponse(ErrorResponseSerializer, examples=[ex.ORDER_NOT_FOUND]),
+                    409: OpenApiResponse(
+                        ErrorResponseSerializer, description="Order is not in an editable state."
+                    ),
+                },
+            )
+            def put(self, request, order_id):
+                return super().put(request, order_id)
+
+        return AdminOrderPricesView

@@ -1,9 +1,11 @@
-"""`POST /api/admin/orders/<order_id>/notes/` (permiso `orders.status`).
+"""`POST /api/admin/orders/<order_id>/notes/` (permiso `orders.status`) y
+`PATCH`/`DELETE /api/admin/orders/<order_id>/notes/<note_id>/` (permiso
+`order_notes.manage`, el Admin).
 
 Notas internas del pedido: dónde se pidió la pieza, verificaciones y
 seguimiento. Solo las ve el panel; el portal del cliente nunca las devuelve.
-Son de solo agregar: cada nota guarda quién la escribió y cuándo, y una nota
-nueva no pisa las anteriores.
+Cada nota guarda quién la escribió y cuándo, y una nota nueva no pisa las
+anteriores. Editar o borrar deja el texto anterior en la bitácora.
 """
 import pytest
 from django.utils import timezone
@@ -155,3 +157,66 @@ def test_customer_portal_never_returns_internal_notes():
     orders = list_account_orders(customer)
 
     assert "internalNotes" not in orders[0]
+
+
+# --- editar y borrar (order_notes.manage) -------------------------------------
+
+NOTE = {"id": "note_1", "body": "Ordered from supplier X", "by": "old@torquetrack.test",
+        "at": "2026-12-01T10:00:00+00:00"}
+
+
+def _note_url(note_id="note_1"):
+    return f"/api/admin/orders/ord_note/notes/{note_id}/"
+
+
+@pytest.mark.django_db
+def test_edit_note_keeps_the_author_and_logs_the_previous_text():
+    client = _staff(permissions=["order_notes.manage"])
+    _order(data={"internalNotes": [NOTE]})
+
+    response = client.patch(_note_url(), {"body": "  Ordered from supplier Y  "}, format="json")
+
+    assert response.status_code == 200
+    (note,) = Order.objects.get(pk="ord_note").data["internalNotes"]
+    assert note["body"] == "Ordered from supplier Y"
+    assert (note["by"], note["at"]) == (NOTE["by"], NOTE["at"])
+    assert note["editedBy"] == STAFF_EMAIL
+    assert response.json() == {"note": note}
+    assert activity_count(action="ORDER_NOTE_EDITED", entity_id="ord_note") == 1
+
+
+@pytest.mark.django_db
+def test_delete_note_removes_only_that_note_and_logs_it():
+    client = _staff(permissions=["order_notes.manage"])
+    other = {**NOTE, "id": "note_2", "body": "Customer called"}
+    _order(data={"internalNotes": [NOTE, other]})
+
+    response = client.delete(_note_url())
+
+    assert response.status_code == 200
+    assert response.json() == {"ok": True}
+    assert Order.objects.get(pk="ord_note").data["internalNotes"] == [other]
+    assert activity_count(action="ORDER_NOTE_DELETED", entity_id="ord_note") == 1
+
+
+@pytest.mark.django_db
+def test_editing_or_deleting_notes_needs_order_notes_manage():
+    client = _staff(permissions=["orders.status"])
+    _order(data={"internalNotes": [NOTE]})
+
+    edited = client.patch(_note_url(), {"body": "Changed"}, format="json")
+    deleted = client.delete(_note_url())
+
+    assert (edited.status_code, deleted.status_code) == (403, 403)
+    assert Order.objects.get(pk="ord_note").data["internalNotes"] == [NOTE]
+
+
+@pytest.mark.django_db
+def test_an_unknown_note_is_404():
+    client = _staff(permissions=["order_notes.manage"])
+    _order(data={"internalNotes": [NOTE]})
+
+    response = client.delete(_note_url("note_missing"))
+
+    assert response.status_code == 404
+    assert response.json() == {"error": "Note not found"}

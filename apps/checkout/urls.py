@@ -6,7 +6,9 @@ from apps.checkout.views import (
     AdminOrderDuplicateView,
     AdminOrderFulfillmentView,
     AdminOrderNotesView,
+    AdminOrderNoteView,
     AdminOrderPaymentLinkView,
+    AdminOrderPricesView,
     AdminOrderRefundsView,
     AdminOrdersListView,
     AdminOrderTakePaymentView,
@@ -48,6 +50,16 @@ urlpatterns = [
         "admin/orders/<str:order_id>/notes/",
         AdminOrderNotesView.as_view(),
         name="admin-order-notes",
+    ),
+    path(
+        "admin/orders/<str:order_id>/prices/",
+        AdminOrderPricesView.as_view(),
+        name="admin-order-prices",
+    ),
+    path(
+        "admin/orders/<str:order_id>/notes/<str:note_id>/",
+        AdminOrderNoteView.as_view(),
+        name="admin-order-note",
     ),
     path(
         "admin/orders/<str:order_id>/payment-link/",

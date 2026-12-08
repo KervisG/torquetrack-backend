@@ -11,12 +11,16 @@ from apps.checkout.services.admin import (
     patch_admin_order,
     take_admin_payment,
 )
-from apps.checkout.services.editing import duplicate_admin_order, edit_admin_order
+from apps.checkout.services.editing import (
+    duplicate_admin_order,
+    edit_admin_order,
+    edit_admin_order_prices,
+)
 from apps.checkout.services.fulfillment import (
     FULFILLMENT_TRANSITIONS,
     update_order_fulfillment,
 )
-from apps.checkout.services.notes import add_order_note
+from apps.checkout.services.notes import add_order_note, delete_order_note, edit_order_note
 from apps.checkout.services.payments import (
     CHARGED_PAYMENT_STATUSES,
     CLOSED_ORDER_STATUSES,
@@ -40,6 +44,8 @@ __all__ = [
     "ORDER_STATUS_TRANSITIONS",
     "PAYMENT_START_FAILED",
     "add_order_note",
+    "delete_order_note",
+    "edit_order_note",
     "cancel_pending_payment",
     "cancel_unpaid_order",
     "create_admin_payment_link",
@@ -47,6 +53,7 @@ __all__ = [
     "delete_admin_order",
     "duplicate_admin_order",
     "edit_admin_order",
+    "edit_admin_order_prices",
     "reopen_expired_orders",
     "list_admin_orders",
     "next_order_number",

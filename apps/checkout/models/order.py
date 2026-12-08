@@ -123,6 +123,7 @@ class Order(LineItemsMixin, DocumentTotals):
             ("cancel_order", "Can cancel orders"),
             ("manage_cores", "Can manage cores"),
             ("manage_returns", "Can manage returns"),
+            ("manage_notes", "Can manage order notes"),
         ]
 
     def __str__(self) -> str:

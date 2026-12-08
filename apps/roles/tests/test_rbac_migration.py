@@ -29,7 +29,7 @@ def test_staff_permissions_hang_off_domain_models():
         ).values_list("content_type__app_label", "content_type__model", "codename")
     )
     assert expected.issubset(found)
-    assert len(STAFF_PERMISSIONS) == 27
+    assert len(STAFF_PERMISSIONS) == 29
 
 
 @pytest.mark.django_db

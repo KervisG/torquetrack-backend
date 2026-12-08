@@ -29,6 +29,8 @@ STAFF_PERMISSIONS = [
     ("returns.manage", "checkout", "order", "manage_returns"),
     # Editar o borrar notas internas; agregarlas solo pide `orders.status`.
     ("order_notes.manage", "checkout", "order", "manage_notes"),
+    ("purchase_orders.view", "purchasing", "purchaseorder", "view_purchaseorder"),
+    ("purchase_orders.manage", "purchasing", "purchaseorder", "manage_purchaseorder"),
     ("customers.view", "customers", "customer", "view_customer"),
     ("customers.edit", "customers", "customer", "change_customer"),
     ("customers.delete", "customers", "customer", "delete_customer"),

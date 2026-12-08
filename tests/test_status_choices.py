@@ -35,6 +35,7 @@ from apps.checkout.services.refunds import (
     REFUNDABLE_ORDER_STATUSES,
 )
 from apps.customers.models import Customer, PortalStatus, TaxStatus
+from apps.purchasing.models import PurchaseOrder, PurchaseOrderStatus, ShipToType
 from apps.quotes.models import Quote, QuoteStatus
 from apps.quotes.services import EXPIRABLE_QUOTE_STATUSES, PAYABLE_QUOTE_STATUSES
 from apps.quotes.services.admin import CONVERTIBLE_QUOTE_STATUSES
@@ -72,7 +73,14 @@ def _choice_values(model, field_name):
             FulfillmentStatus,
             {"UNFULFILLED", "PREPARING", "SHIPPED", "DELIVERED"},
         ),
-        (Order, "carrier", Carrier, {"UPS", "FEDEX", "USPS", "OTHER"}),
+        (Order, "carrier", Carrier, {"DHL", "UPS", "FEDEX", "USPS", "GOFO", "OTHER"}),
+        (
+            PurchaseOrder,
+            "status",
+            PurchaseOrderStatus,
+            {"DRAFT", "SENT", "RECEIVED", "CANCELLED"},
+        ),
+        (PurchaseOrder, "ship_to_type", ShipToType, {"WAREHOUSE", "CUSTOMER"}),
         (
             Quote,
             "status",

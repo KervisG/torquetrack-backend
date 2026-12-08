@@ -87,7 +87,9 @@ FULFILLMENT_SHIPPED = OpenApiExample(
 )
 
 INVALID_FULFILLMENT_STATUS = error_example("Invalid status", "Invalid fulfillment status")
-INVALID_CARRIER = error_example("Invalid carrier", "Carrier must be one of UPS, FEDEX, USPS, OTHER")
+INVALID_CARRIER = error_example(
+    "Invalid carrier", "Carrier must be one of DHL, UPS, FEDEX, USPS, GOFO, OTHER"
+)
 TRACKING_REQUIRED = error_example(
     "Tracking number missing", "Tracking number is required to ship an order"
 )

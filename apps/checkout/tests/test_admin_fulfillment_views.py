@@ -311,11 +311,11 @@ def test_closed_orders_cannot_be_fulfilled(monkeypatch, status):
         ({"status": "SHIPPED", "carrier": "UPS"}, "Tracking number is required to ship an order"),
         (
             {"status": "SHIPPED", "trackingNumber": "1Z1"},
-            "Carrier must be one of UPS, FEDEX, USPS, OTHER",
+            "Carrier must be one of DHL, UPS, FEDEX, USPS, GOFO, OTHER",
         ),
         (
-            {"status": "SHIPPED", "carrier": "DHL", "trackingNumber": "1Z1"},
-            "Carrier must be one of UPS, FEDEX, USPS, OTHER",
+            {"status": "SHIPPED", "carrier": "PIGEON", "trackingNumber": "1Z1"},
+            "Carrier must be one of DHL, UPS, FEDEX, USPS, GOFO, OTHER",
         ),
         (
             {"status": "SHIPPED", "carrier": "UPS", "trackingNumber": "1Z 1"},

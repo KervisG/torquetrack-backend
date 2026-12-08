@@ -68,18 +68,23 @@ class FulfillmentStatus(models.TextChoices):
 
 
 class Carrier(models.TextChoices):
+    DHL = "DHL", "DHL"
     UPS = "UPS", "UPS"
     FEDEX = "FEDEX", "FedEx"
     USPS = "USPS", "USPS"
+    GOFO = "GOFO", "GoFo"
     OTHER = "OTHER", "Other"
 
 
 # Páginas públicas de seguimiento de cada transportista. `OTHER` no tiene
 # enlace: el cliente recibe solo el número de guía.
 TRACKING_URL_TEMPLATES = {
+    Carrier.DHL: "https://www.dhl.com/us-en/home/tracking.html?tracking-id={}&submit=1",
     Carrier.UPS: "https://www.ups.com/track?tracknum={}",
     Carrier.FEDEX: "https://www.fedex.com/fedextrack/?trknbr={}",
     Carrier.USPS: "https://tools.usps.com/go/TrackConfirmAction?tLabels={}",
+    # GoFo no publica una URL de seguimiento estable: 17TRACK detecta la guía.
+    Carrier.GOFO: "https://t.17track.net/en#nums={}",
 }
 
 

@@ -1,0 +1,102 @@
+{% comment %}
+Orden de compra para el proveedor (PDF adjunto al correo). Mismo diseño que el
+recibo (`checkout/receipt.html`). Sin precios: el proveedor cotiza aparte.
+{% endcomment %}
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>TorqueTrack Purchase Order {{ po.number }}</title>
+<style>
+  @page { size: Letter; margin: 0.5in; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #ffffff; color: #1f2937; font-family: Helvetica, Arial, sans-serif; font-size: 11px; line-height: 1.45; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { vertical-align: top; text-align: left; }
+  .head td { padding-bottom: 14px; border-bottom: 2px solid #0f172a; }
+  .logo { display: block; width: 44px; height: 24px; }
+  .name { font-size: 18px; font-weight: 700; color: #0f172a; letter-spacing: .3px; }
+  .sub { font-size: 9px; letter-spacing: 3px; color: #64748b; }
+  .doc-title { font-size: 22px; font-weight: 700; color: #0f172a; letter-spacing: 2px; text-align: right; }
+  .doc-meta { text-align: right; color: #475569; }
+  .doc-meta b, .info b { color: #0f172a; }
+  .label { font-size: 9px; font-weight: 700; letter-spacing: 1.2px; color: #64748b; text-transform: uppercase; margin-bottom: 4px; }
+  .info { margin-top: 14px; }
+  .info td { width: 50%; padding: 10px 12px; border: 1px solid #e2e8f0; background: #f8fafc; }
+  .items { margin-top: 14px; }
+  .items th { font-size: 9px; letter-spacing: 1px; text-transform: uppercase; color: #ffffff; background: #0f172a; padding: 7px 8px; }
+  .items td { padding: 7px 8px; border-bottom: 1px solid #e2e8f0; }
+  .num { text-align: right !important; white-space: nowrap; }
+  .bottom { margin-top: 14px; page-break-inside: avoid; }
+  .totals { width: 45%; margin-left: auto; }
+  .totals td { padding: 4px 8px; }
+  .totals .grand td { border-top: 2px solid #0f172a; font-size: 14px; font-weight: 700; color: #0f172a; padding-top: 7px; }
+  .footer { margin-top: 18px; padding-top: 10px; border-top: 1px solid #e2e8f0; color: #64748b; font-size: 9.5px; }
+</style>
+</head>
+<body>
+  <table class="head">
+    <tr>
+      <td>
+        <table style="width:auto"><tr>
+          <td style="padding-right:10px;vertical-align:middle"><svg class="logo" viewBox="0 0 106 58" role="img" aria-label="TorqueTrack" xmlns="http://www.w3.org/2000/svg"><path fill="#fbbf24" d="M0 0H51V14H34.5V58H16.5V14H0Z"/><path fill="#fbbf24" d="M55 0H106V14H89.5V58H71.5V14H55Z"/></svg></td>
+          <td style="vertical-align:middle"><div class="name">TorqueTrack</div><div class="sub">DIESEL PARTS</div></td>
+        </tr></table>
+      </td>
+      <td>
+        <div class="doc-title">PURCHASE ORDER</div>
+        <div class="doc-meta">
+          <b>PO</b> {{ po.number }} &nbsp;&middot;&nbsp; <b>Date</b> {{ issued_at|date:"m/d/Y" }}
+        </div>
+      </td>
+    </tr>
+  </table>
+
+  <table class="info">
+    <tr>
+      <td>
+        <div class="label">Supplier</div>
+        <b>{{ po.supplier_name }}</b><br>
+        {% if po.supplier_email %}{{ po.supplier_email }}<br>{% endif %}
+        {% if po.supplier_phone %}{{ po.supplier_phone }}<br>{% endif %}
+      </td>
+      <td>
+        <div class="label">Ship to{% if po.ship_to_type == "CUSTOMER" %} (drop ship){% endif %}</div>
+        {% if ship_to.name %}<b>{{ ship_to.name }}</b><br>{% endif %}
+        {% if ship_to.company %}{{ ship_to.company }}<br>{% endif %}
+        {{ ship_to.address1 }}<br>
+        {% if ship_to.address2 %}{{ ship_to.address2 }}<br>{% endif %}
+        {{ ship_to.city }}, {{ ship_to.state }} {{ ship_to.zip }}<br>
+        {% if ship_to.phone %}{{ ship_to.phone }}<br>{% endif %}
+      </td>
+    </tr>
+  </table>
+
+  <table class="items">
+    <thead>
+      <tr><th>Part #</th><th>Description</th><th class="num">Qty</th></tr>
+    </thead>
+    <tbody>
+      {% for item in items %}
+      <tr>
+        <td>{{ item.part_number }}</td>
+        <td>{{ item.title }}</td>
+        <td class="num">{{ item.quantity }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  {% if po.notes %}
+  <table class="info">
+    <tr><td style="width:100%"><div class="label">Notes</div>{{ po.notes|linebreaksbr }}</td></tr>
+  </table>
+  {% endif %}
+
+  <footer class="footer">
+    <b style="color:#0f172a">TorqueTrack Diesel Parts</b><br>
+    {% if company_email %}{{ company_email }} &bull; {% endif %}{{ company_address }}{% if company_site %} &bull; {{ company_site }}{% endif %}<br>
+    Please reference PO {{ po.number }} on the invoice and packing slip.
+  </footer>
+</body>
+</html>

@@ -21,9 +21,9 @@ Branch: main (single dev). Delivery: work-unit commits on main, push on request.
 
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
-| T1 | S1-S6, S8, S9 | inline | done (pytest green) | backend commit |
-| T2 | S7, S10, S11 | inline | done (pytest green) | backend commit |
-| T3 | S1-S11 (frontend) | inline | pending | |
+| T1 | S1-S6, S8, S9 | inline | done (pytest green) | efbe917 |
+| T2 | S7, S10, S11 | inline | done (pytest green) | efbe917 |
+| T3 | S1-S11 (frontend) | inline | done (tsc, oxlint, vitest green) | frontend 5570d2c |
 
 ## Log
 
@@ -33,3 +33,4 @@ Branch: main (single dev). Delivery: work-unit commits on main, push on request.
 - L4 Decisions: new app `apps.purchasing`. Mail goes through `apps/integrations/email/resend.py` (the current mailer; it is not Gmail). DHL is added to the shared `Carrier` choices, so orders gain it too. Warehouse address is typed on the PO and prefilled from the last warehouse PO.
 - L5 (2026-12-07) User: "UPS Fedes USPS Gofo, esas   yin algo asi". Carrier gains GOFO (and DHL). GoFo has no confirmed official tracking URL, so its link uses 17TRACK (`https://t.17track.net/en#nums=<n>`).
 - L6 T1+T2 verified: backend suite 1757 passed; only the pre-existing openapi failure (AdminOrderContentsView) remains.
+- L7 T3 verified: tsc and oxlint clean; vitest 190 tests green (dashboard test flaky under load, passes alone). Not checked in a browser yet. Deploy needs `migrate` (purchasing 0001, checkout 0006).

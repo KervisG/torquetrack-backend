@@ -438,6 +438,37 @@ def test_shipped_email_links_to_the_carrier_tracking_page(resend, carrier, track
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("data", "line"),
+    [
+        # Pedido de cotización: la dirección de envío gana sobre la del cliente.
+        (
+            {
+                "customer": {"email": "buyer@example.com", "address1": "1 Office Rd"},
+                "shippingAddress": {"address1": "9 Port Rd", "city": "Miami", "state": "FL",
+                                    "zip": "33101"},
+            },
+            "9 Port Rd, Miami, FL 33101",
+        ),
+        # Pedido del checkout: la dirección vive en el cliente.
+        (
+            {"customer": {"email": "buyer@example.com", "address1": "100 Main St",
+                          "address2": "Unit 4", "city": "Tampa", "state": "FL", "zip": "33701"}},
+            "100 Main St, Unit 4, Tampa, FL 33701",
+        ),
+    ],
+)
+def test_shipped_email_says_where_the_parts_were_shipped(resend, data, line):
+    client = _staff()
+    _order(data=data)
+
+    _ship(client)
+
+    assert len(resend) == 1
+    assert f"Your parts have been shipped to: <b>{line}</b>" in resend[0]["html"]
+
+
+@pytest.mark.django_db
 def test_shipped_email_for_other_carrier_has_no_tracking_link(resend):
     client = _staff()
     _order()

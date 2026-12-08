@@ -184,6 +184,21 @@ def _customer_email(order: Order) -> str:
     return str(email or "").strip()
 
 
+def ship_to_line(order: Order) -> str:
+    """Dirección de envío en una línea. Un pedido de cotización la guarda en
+    `shippingAddress`; uno del checkout, en el cliente."""
+    data = order.data or {}
+    shipping = data.get("shippingAddress")
+    source = shipping if isinstance(shipping, dict) and shipping.get("address1") else None
+    source = source or data.get("customer") or {}
+    keys = ("address1", "address2", "city", "state", "zip")
+    text = {key: str(source.get(key) or "").strip() for key in keys}
+    state_zip = " ".join(part for part in (text["state"], text["zip"]) if part)
+    return ", ".join(
+        part for part in (text["address1"], text["address2"], text["city"], state_zip) if part
+    )
+
+
 def _shipped_email_html(order: Order, is_correction: bool) -> str:
     name = str(((order.data or {}).get("customer") or {}).get("name") or "").strip()
     greeting = format_html("<p>Hi {},</p>", name) if name else ""
@@ -194,15 +209,22 @@ def _shipped_email_html(order: Order, is_correction: bool) -> str:
     )
     url = order.tracking_url
     link = format_html('<p><a href="{}">Track your package</a></p>', url) if url else ""
+    ship_to = ship_to_line(order)
+    destination = (
+        format_html("<p>Your parts have been shipped to: <b>{}</b></p>", ship_to)
+        if ship_to
+        else format_html("<p>{}</p>", "Your TorqueTrack order is on its way.")
+    )
     body = format_html(
         "<h2>Order {} has shipped</h2>"
         "{}"
-        "<p>Your TorqueTrack order is on its way.</p>"
+        "{}"
         "{}"
         "<p>Carrier: {}<br>Tracking number: {}</p>"
         "{}",
         order.number,
         greeting,
+        destination,
         update_note,
         Carrier(order.carrier).label,
         order.tracking_number,

@@ -114,12 +114,13 @@ class AdminOrderFulfillmentViewExtension(OpenApiViewExtension):
                     "and that are not `CANCELLED` or `REJECTED`.\n"
                     "- Forward only: `UNFULFILLED -> PREPARING -> SHIPPED -> DELIVERED`, and "
                     "`UNFULFILLED -> SHIPPED` is allowed.\n"
-                    "- `SHIPPED` requires `carrier` and `trackingNumber` and sets `shippedAt`. "
-                    "Sending `SHIPPED` again with a different carrier or tracking number "
-                    "corrects it and keeps `shippedAt`.\n"
+                    "- `SHIPPED` requires `carrier` and `trackingNumber` and adds a package to "
+                    "`shipments`; the first one sets `shippedAt`. Sending `SHIPPED` again "
+                    "adds another package, each with its own carrier; repeating a carrier "
+                    "and tracking number already on the order is a 409.\n"
                     "- `DELIVERED` requires the order to be `SHIPPED` and sets `deliveredAt`.\n"
-                    "- Shipping (and each correction) emails the customer 'Your TorqueTrack "
-                    "order <number> has shipped' with the carrier tracking link, sent in the "
+                    "- Each package emails the customer 'Your TorqueTrack order <number> has "
+                    "shipped' with that package's carrier tracking link, sent in the "
                     "background.\n"
                     "- Logs `FULFILLMENT_UPDATED` in the activity log."
                 ),
@@ -165,6 +166,58 @@ class AdminOrderFulfillmentViewExtension(OpenApiViewExtension):
                 return super().post(request, order_id)
 
         return AdminOrderFulfillmentView
+
+
+class AdminOrderShipmentViewExtension(OpenApiViewExtension):
+    target_class = "apps.checkout.views.admin.AdminOrderShipmentView"
+
+    def view_replacement(self):
+        class AdminOrderShipmentView(self.target_class):
+            @extend_schema(
+                operation_id="admin_order_shipment_remove",
+                tags=[ADMIN_ORDERS_TAG],
+                summary="Remove a tracking number from an order",
+                description=(
+                    "Requires `orders.status`. Removes a mistyped package from `shipments`; "
+                    "to fix one, add the right tracking number and remove the wrong one.\n\n"
+                    "- Only while the order is `SHIPPED`, and never its last package.\n"
+                    "- No email is sent.\n"
+                    "- Logs `FULFILLMENT_TRACKING_REMOVED` in the activity log."
+                ),
+                parameters=[
+                    OpenApiParameter(
+                        "order_id", str, OpenApiParameter.PATH, description="Order id."
+                    ),
+                    OpenApiParameter(
+                        "shipment_id", int, OpenApiParameter.PATH, description="Package id."
+                    ),
+                ],
+                request=None,
+                responses={
+                    200: OpenApiResponse(FulfillmentSerializer),
+                    403: OpenApiResponse(
+                        ErrorResponseSerializer,
+                        description="No staff session, missing `orders.status`, or CSRF.",
+                    ),
+                    404: OpenApiResponse(
+                        ErrorResponseSerializer,
+                        examples=[ex.ORDER_NOT_FOUND, ex.SHIPMENT_NOT_FOUND],
+                    ),
+                    409: OpenApiResponse(
+                        ErrorResponseSerializer,
+                        examples=[
+                            ex.REMOVE_NOT_SHIPPED,
+                            ex.LAST_SHIPMENT,
+                            ex.FULFILLMENT_NOT_PAID,
+                            ex.FULFILLMENT_CLOSED,
+                        ],
+                    ),
+                },
+            )
+            def delete(self, request, order_id, shipment_id):
+                return super().delete(request, order_id, shipment_id)
+
+        return AdminOrderShipmentView
 
 
 class AdminOrdersListViewExtension(OpenApiViewExtension):

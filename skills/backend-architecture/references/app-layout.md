@@ -61,12 +61,12 @@ apps/checkout/
 │   ├── storefront.py           # create_storefront_checkout, next_order_number, PAYMENT_START_FAILED
 │   ├── webhooks.py             # handle_webhook_event, reconcile_charge, reconcile_refund, reconcile_void
 │   ├── refunds.py              # único dueño de los reembolsos: refund_order, sync_provider_refund/void, saldos
-│   ├── fulfillment.py          # envío del pedido: update_order_fulfillment, FULFILLMENT_TRANSITIONS
+│   ├── fulfillment.py          # envío del pedido: update_order_fulfillment, remove_order_shipment, FULFILLMENT_TRANSITIONS
 │   └── admin.py                # pedidos del panel, link de pago y cobro del staff
 ├── views/
 │   ├── __init__.py             # reexporta las views con __all__
 │   ├── storefront.py           # POST /api/checkout/
-│   ├── admin.py                # /api/admin/orders/** (incluye POST .../refunds/ y .../fulfillment/)
+│   ├── admin.py                # /api/admin/orders/** (incluye POST .../refunds/, .../fulfillment/ y DELETE .../fulfillment/shipments/<id>/)
 │   └── webhooks.py             # POST /api/webhooks/authorize-net/
 ├── migrations/
 └── tests/
@@ -143,7 +143,7 @@ apps/auth/             # quién puede qué; solo la consume el panel
 | `roles` | `admin.py`, `views.py` (panel) | `constants/`, `models/`, `permissions/`, `services/`, `management/commands/`, `docs/` |
 | `cart` | `tasks.py` (`purge_carts`, diaria 03:30 UTC; `send_cart_recovery_emails`, cada hora) | `models/cart.py`; `services/storefront.py` (`get_cart`, `replace_cart`, `merge_session_cart`, `current_cart_id`, `CART_SESSION_KEY`), `services/admin.py` (listado, estado, contadores, `abandoned_carts` y purga), `services/recovery.py` (correo de carrito abandonado); `views/storefront.py`, `views/admin.py`; `docs/`; `management/commands/purge_carts.py`; `apps.py` conecta `user_logged_in` |
 | `catalog` | — | `models/product.py` (`slug` SEO único, generado en `save()` al crear y nunca cambiado al editar), `models/application.py`; `serializers/storefront.py`; `services/admin.py`, `services/pricing.py` (`price_lines`, `build_totals`, `serialize_totals`), `services/sitemap.py`; `views/storefront.py` (detalle por id o slug), `views/admin.py`, `views/sitemap.py` (`GET /api/sitemap.xml`, documento para buscadores); `management/commands/import_catalog.py`; `data/` |
-| `checkout` | — | `models/order.py`, `models/payment.py`, `models/refund.py`; `services/payments.py`, `services/storefront.py`, `services/webhooks.py`, `services/refunds.py`, `services/fulfillment.py` (envío, guía y correo "has shipped"), `services/admin.py`; `views/storefront.py`, `views/admin.py`, `views/webhooks.py`; `docs/` (solo `POST /api/admin/orders/<id>/refunds/` y `.../fulfillment/`) |
+| `checkout` | — | `models/order.py`, `models/payment.py`, `models/refund.py`; `services/payments.py`, `services/storefront.py`, `services/webhooks.py`, `services/refunds.py`, `services/fulfillment.py` (envío, guías por paquete y correo "has shipped"), `services/admin.py`; `views/storefront.py`, `views/admin.py`, `views/webhooks.py`; `docs/` (solo `POST /api/admin/orders/<id>/refunds/`, `.../fulfillment/` y `DELETE .../fulfillment/shipments/<id>/`) |
 | `customers` | — | `models/customer.py`; `services/storefront.py` (perfil de la sesión, invitados, alta, verificación, activación y cuenta), `services/admin.py`; `views/storefront.py`, `views/admin.py` |
 | `dashboard` | `views.py` (panel) | `services/counts.py`, `services/analytics.py` |
 | `fitment` | `views.py` (storefront) | `services/compatibility.py` |

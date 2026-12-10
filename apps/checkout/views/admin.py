@@ -18,6 +18,7 @@ from apps.checkout.services import (
     list_admin_orders,
     patch_admin_order,
     refund_order,
+    remove_order_shipment,
     take_admin_payment,
     update_order_fulfillment,
 )
@@ -163,6 +164,16 @@ class AdminOrderFulfillmentView(APIView):
     def post(self, request, order_id):
         return service_response(
             update_order_fulfillment(order_id, request.data, request.user.email)
+        )
+
+
+class AdminOrderShipmentView(APIView):
+    permission_classes = [HasRolePermission]
+    required_permission = "orders.status"
+
+    def delete(self, request, order_id, shipment_id):
+        return service_response(
+            remove_order_shipment(order_id, shipment_id, request.user.email)
         )
 
 

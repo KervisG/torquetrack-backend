@@ -8,6 +8,7 @@ from apps.checkout.views.admin import (
     AdminOrderPaymentLinkView,
     AdminOrderPricesView,
     AdminOrderRefundsView,
+    AdminOrderShipmentView,
     AdminOrdersListView,
     AdminOrderTakePaymentView,
 )
@@ -25,6 +26,7 @@ __all__ = [
     "AdminOrderNotesView",
     "AdminOrderPaymentLinkView",
     "AdminOrderRefundsView",
+    "AdminOrderShipmentView",
     "AdminOrderTakePaymentView",
     "AdminOrdersListView",
     "AuthorizeNetWebhookView",

@@ -4,7 +4,7 @@ import pytest
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.checkout.models import Order
+from apps.checkout.models import Order, OrderShipment
 from apps.customers.models import Customer
 from apps.quotes.models import Quote
 from tests.factories import create_customer, create_user, session_client
@@ -193,23 +193,31 @@ def test_orders_include_the_shipment_and_tracking_link():
     client = _account()
     order = _order("O_SHIPPED", "TT-3", "C_PAT")
     order.fulfillment_status = "SHIPPED"
-    order.carrier = "FEDEX"
-    order.tracking_number = "123456789012"
     order.shipped_at = timezone.now()
     order.save()
+    OrderShipment.objects.create(order=order, carrier="FEDEX", tracking_number="123456789012")
+    OrderShipment.objects.create(order=order, carrier="DHL", tracking_number="JD0001")
     _order("O_NEW", "TT-4", "C_PAT")
 
     body = {row["id"]: row for row in client.get("/api/account/orders/").json()}
 
     shipped = body["O_SHIPPED"]
     assert shipped["fulfillmentStatus"] == "SHIPPED"
-    assert shipped["carrier"] == "FEDEX"
-    assert shipped["trackingNumber"] == "123456789012"
-    assert shipped["trackingUrl"] == "https://www.fedex.com/fedextrack/?trknbr=123456789012"
+    assert [
+        (package["carrier"], package["trackingNumber"], package["trackingUrl"])
+        for package in shipped["shipments"]
+    ] == [
+        ("FEDEX", "123456789012", "https://www.fedex.com/fedextrack/?trknbr=123456789012"),
+        (
+            "DHL",
+            "JD0001",
+            "https://www.dhl.com/us-en/home/tracking.html?tracking-id=JD0001&submit=1",
+        ),
+    ]
     assert shipped["shippedAt"]
     assert shipped["deliveredAt"] is None
     assert body["O_NEW"]["fulfillmentStatus"] == "UNFULFILLED"
-    assert body["O_NEW"]["trackingUrl"] is None
+    assert body["O_NEW"]["shipments"] == []
 
 
 @pytest.mark.django_db

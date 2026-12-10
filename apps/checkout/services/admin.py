@@ -168,6 +168,7 @@ def list_admin_orders(
         Order.objects.select_related("customer")
         .prefetch_related(
             "items",
+            "shipments",
             Prefetch(
                 "payments",
                 queryset=Payment.objects.order_by("created_at").prefetch_related(

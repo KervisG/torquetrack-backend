@@ -1,7 +1,9 @@
-"""Envío de los pedidos desde el panel: estado de fulfillment, transportista,
-guía y el correo "has shipped" al cliente.
+"""Envío de los pedidos desde el panel: estado de fulfillment, las guías de
+cada paquete y el correo "has shipped" al cliente.
 
-El envío vive en columnas propias de `Order`, separado de `Order.status`:
+Un pedido puede salir en varios paquetes: cada guía es un `OrderShipment` con
+su transportista. El estado vive en columnas propias de `Order`, separado de
+`Order.status`:
 avanzarlo no cierra ni reabre el pedido, y el panel sigue cambiando `status`
 por su lado (`patch_admin_order`)."""
 from __future__ import annotations
@@ -15,7 +17,13 @@ from django.utils.html import format_html
 
 from apps.audit.services import record_activity
 from apps.auth.utils.background import run_in_background
-from apps.checkout.models import Carrier, FulfillmentStatus, Order, OrderPaymentStatus
+from apps.checkout.models import (
+    Carrier,
+    FulfillmentStatus,
+    Order,
+    OrderPaymentStatus,
+    OrderShipment,
+)
 from apps.checkout.services.payments import CHARGED_PAYMENT_STATUSES, CLOSED_ORDER_STATUSES
 from apps.common.emails import branded_email_html
 from apps.integrations.email import resend
@@ -45,7 +53,10 @@ SHIPMENT_FIELDS_NOT_ALLOWED = (
 ORDER_NOT_FOUND = "Order not found"
 NOT_PAID = "Only paid orders can be fulfilled"
 CLOSED = "Closed orders cannot be fulfilled"
-SAME_TRACKING = "Order already shipped with this tracking number"
+SAME_TRACKING = "Order already has this tracking number"
+SHIPMENT_NOT_FOUND = "Tracking number not found"
+REMOVE_NOT_SHIPPED = "Tracking numbers can only be removed while the order is SHIPPED"
+LAST_SHIPMENT = "A shipped order needs at least one tracking number"
 
 
 def _parse_payload(payload) -> tuple[dict | None, str | None]:
@@ -85,12 +96,11 @@ def _transition_error(order: Order, change: dict) -> str | None:
     current = FulfillmentStatus(order.fulfillment_status)
     target = change["status"]
     if current == target == FulfillmentStatus.SHIPPED:
-        # Corregir la guía estando SHIPPED está permitido; repetir la misma no.
-        unchanged = (
-            order.carrier == change["carrier"]
-            and order.tracking_number == change["trackingNumber"]
-        )
-        return SAME_TRACKING if unchanged else None
+        # Estando SHIPPED se suman paquetes; repetir una guía ya cargada no.
+        repeated = order.shipments.filter(
+            carrier=change["carrier"], tracking_number=change["trackingNumber"]
+        ).exists()
+        return SAME_TRACKING if repeated else None
     if current == target:
         return f"Fulfillment is already {current}"
     if target not in FULFILLMENT_TRANSITIONS[current]:
@@ -99,51 +109,66 @@ def _transition_error(order: Order, change: dict) -> str | None:
 
 
 def serialize_fulfillment(order: Order) -> dict:
+    """Se llama después de cambiar las guías: no usa un prefetch viejo."""
     return {"id": order.pk, "number": order.number, **order.fulfillment_summary()}
 
 
+def _locked_order(order_id: str) -> tuple[Order | None, tuple[dict, int] | None]:
+    """El pedido bloqueado, o el error si no existe o ya no se puede despachar.
+    Se llama dentro de `transaction.atomic()`."""
+    # Misma fila bloqueada que usan el webhook y el cambio de estado: un
+    # reembolso o una cancelación que llegan a la vez no quedan a medias
+    # frente al despacho.
+    order = (
+        Order.objects.select_for_update(of=("self",))
+        .select_related("customer")
+        .filter(pk=order_id)
+        .first()
+    )
+    if order is None:
+        return None, ({"error": ORDER_NOT_FOUND}, 404)
+    if order.status in CLOSED_ORDER_STATUSES:
+        return None, ({"error": CLOSED}, 409)
+    # Un reembolso total deja el cobro en REFUNDED: ya no hay nada que
+    # despachar, aunque cuente como "cobrado" para no volver a cobrarlo.
+    if (
+        order.payment_status not in CHARGED_PAYMENT_STATUSES
+        or order.payment_status == OrderPaymentStatus.REFUNDED
+    ):
+        return None, ({"error": NOT_PAID}, 409)
+    return order, None
+
+
 def update_order_fulfillment(order_id: str, payload, actor_email: str) -> tuple[dict, int]:
+    """Avanza el envío. `SHIPPED` suma un paquete con su guía y transportista,
+    también cuando el pedido ya estaba `SHIPPED`."""
     change, error = _parse_payload(payload)
     if error:
         return {"error": error}, 400
 
     with transaction.atomic():
-        # Misma fila bloqueada que usan el webhook y el cambio de estado: un
-        # reembolso o una cancelación que llegan a la vez no quedan a medias
-        # frente al despacho.
-        order = (
-            Order.objects.select_for_update(of=("self",))
-            .select_related("customer")
-            .filter(pk=order_id)
-            .first()
-        )
-        if order is None:
-            return {"error": ORDER_NOT_FOUND}, 404
-        if order.status in CLOSED_ORDER_STATUSES:
-            return {"error": CLOSED}, 409
-        # Un reembolso total deja el cobro en REFUNDED: ya no hay nada que
-        # despachar, aunque cuente como "cobrado" para no volver a cobrarlo.
-        if (
-            order.payment_status not in CHARGED_PAYMENT_STATUSES
-            or order.payment_status == OrderPaymentStatus.REFUNDED
-        ):
-            return {"error": NOT_PAID}, 409
+        order, failure = _locked_order(order_id)
+        if failure:
+            return failure
         error = _transition_error(order, change)
         if error:
             return {"error": error}, 409
 
         previous_status = order.fulfillment_status
-        previous_tracking = order.tracking_number
         now = timezone.now()
         target = change["status"]
         order.fulfillment_status = target
         fields = ["fulfillment_status", "updated_at"]
+        shipment = None
         if target == FulfillmentStatus.SHIPPED:
-            order.carrier = change["carrier"]
-            order.tracking_number = change["trackingNumber"]
-            fields += ["carrier", "tracking_number"]
-            # La fecha de despacho es la del primer envío: corregir la guía no
-            # la mueve.
+            shipment = OrderShipment.objects.create(
+                order=order,
+                carrier=change["carrier"],
+                tracking_number=change["trackingNumber"],
+                shipped_at=now,
+            )
+            # La fecha de despacho del pedido es la del primer paquete: sumar
+            # otro no la mueve.
             if order.shipped_at is None:
                 order.shipped_at = now
                 fields.append("shipped_at")
@@ -153,16 +178,9 @@ def update_order_fulfillment(order_id: str, payload, actor_email: str) -> tuple[
         order.updated_at = now
         order.save(update_fields=fields)
 
-        data = {
-            "number": order.number,
-            "previousStatus": previous_status,
-            "status": target,
-            "carrier": order.carrier,
-            "trackingNumber": order.tracking_number,
-        }
-        is_correction = previous_status == target == FulfillmentStatus.SHIPPED
-        if is_correction:
-            data["previousTrackingNumber"] = previous_tracking
+        data = {"number": order.number, "previousStatus": previous_status, "status": target}
+        if shipment is not None:
+            data.update(carrier=shipment.carrier, trackingNumber=shipment.tracking_number)
         record_activity(
             actor=actor_email,
             action="FULFILLMENT_UPDATED",
@@ -171,8 +189,42 @@ def update_order_fulfillment(order_id: str, payload, actor_email: str) -> tuple[
             data=data,
         )
 
-    if target == FulfillmentStatus.SHIPPED:
-        _send_shipped_email(order, is_correction)
+    if shipment is not None:
+        is_additional = previous_status == FulfillmentStatus.SHIPPED
+        _send_shipped_email(order, shipment, is_additional)
+    return serialize_fulfillment(order), 200
+
+
+def remove_order_shipment(
+    order_id: str, shipment_id: int, actor_email: str
+) -> tuple[dict, int]:
+    """Quita una guía mal cargada. Para corregirla se suma la buena y se quita
+    la mala: un pedido `SHIPPED` nunca se queda sin guía."""
+    with transaction.atomic():
+        order, failure = _locked_order(order_id)
+        if failure:
+            return failure
+        shipment = order.shipments.filter(pk=shipment_id).first()
+        if shipment is None:
+            return {"error": SHIPMENT_NOT_FOUND}, 404
+        if order.fulfillment_status != FulfillmentStatus.SHIPPED:
+            return {"error": REMOVE_NOT_SHIPPED}, 409
+        if order.shipments.count() == 1:
+            return {"error": LAST_SHIPMENT}, 409
+        shipment.delete()
+        order.updated_at = timezone.now()
+        order.save(update_fields=["updated_at"])
+        record_activity(
+            actor=actor_email,
+            action="FULFILLMENT_TRACKING_REMOVED",
+            entity_type="ORDER",
+            entity_id=order.pk,
+            data={
+                "number": order.number,
+                "carrier": shipment.carrier,
+                "trackingNumber": shipment.tracking_number,
+            },
+        )
     return serialize_fulfillment(order), 200
 
 
@@ -199,15 +251,15 @@ def ship_to_line(order: Order) -> str:
     )
 
 
-def _shipped_email_html(order: Order, is_correction: bool) -> str:
+def _shipped_email_html(order: Order, shipment: OrderShipment, is_additional: bool) -> str:
     name = str(((order.data or {}).get("customer") or {}).get("name") or "").strip()
     greeting = format_html("<p>Hi {},</p>", name) if name else ""
     update_note = (
-        format_html("<p>{}</p>", "The tracking information for this shipment was updated.")
-        if is_correction
+        format_html("<p>{}</p>", "Another package from this order is on its way.")
+        if is_additional
         else ""
     )
-    url = order.tracking_url
+    url = shipment.tracking_url
     link = format_html('<p><a href="{}">Track your package</a></p>', url) if url else ""
     ship_to = ship_to_line(order)
     destination = (
@@ -226,8 +278,8 @@ def _shipped_email_html(order: Order, is_correction: bool) -> str:
         greeting,
         destination,
         update_note,
-        Carrier(order.carrier).label,
-        order.tracking_number,
+        Carrier(shipment.carrier).label,
+        shipment.tracking_number,
         link,
     )
     return branded_email_html(body)
@@ -240,7 +292,7 @@ def _deliver_shipped_email(number: str, email: str, subject: str, html: str) -> 
         logger.warning("Shipment email for order %s not sent: %s", number, result.get("reason"))
 
 
-def _send_shipped_email(order: Order, is_correction: bool) -> None:
+def _send_shipped_email(order: Order, shipment: OrderShipment, is_additional: bool) -> None:
     """El correo se arma aquí, ya confirmada la transacción, y sale en un hilo
     aparte: el panel no espera a Resend y el hilo no toca la base."""
     email = _customer_email(order)
@@ -252,5 +304,5 @@ def _send_shipped_email(order: Order, is_correction: bool) -> None:
         order.number,
         email,
         f"Your TorqueTrack order {order.number} has shipped",
-        _shipped_email_html(order, is_correction),
+        _shipped_email_html(order, shipment, is_additional),
     )

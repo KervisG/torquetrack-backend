@@ -90,9 +90,7 @@ def test_fulfillment_route_documents_permission_body_and_literal_errors(fulfillm
         "id",
         "number",
         "fulfillmentStatus",
-        "carrier",
-        "trackingNumber",
-        "trackingUrl",
+        "shipments",
         "shippedAt",
         "deliveredAt",
     } <= set(shipment["properties"])
@@ -113,3 +111,4 @@ def test_schema_generation_emits_no_warnings_or_errors_for_the_fulfillment_view(
     messages = [*GENERATOR_STATS._warn_cache, *GENERATOR_STATS._error_cache]
     reset_generator_stats()
     assert [message for message in messages if "AdminOrderFulfillmentView" in message] == []
+    assert [message for message in messages if "AdminOrderShipmentView" in message] == []

@@ -1,4 +1,5 @@
-"""`POST /api/admin/orders/<order_id>/fulfillment/` (permiso `orders.status`).
+"""`POST /api/admin/orders/<order_id>/fulfillment/` y
+`DELETE .../fulfillment/shipments/<id>/` (permiso `orders.status`).
 
 Mocking: el correo de envío sale por `resend.send_email` falseado con
 `tests/fakes.py`; `run_in_background` se ejecuta en línea (parcheado en
@@ -8,14 +9,15 @@ request no espera a Resend.
 Reglas que se assertean a propósito: el envío va separado de `Order.status`
 (avanzar el envío no lo toca), solo avanza un pedido cobrado y no cerrado
 (`REFUNDED` total no cuenta), las transiciones van solo hacia adelante con
-el salto `UNFULFILLED -> SHIPPED` permitido y corregir la guía estando
-`SHIPPED` vuelve a avisar al cliente.
+el salto `UNFULFILLED -> SHIPPED` permitido, y estando `SHIPPED` cada guía
+nueva suma un paquete (con su propio transportista) y vuelve a avisar al
+cliente.
 """
 import pytest
 from django.utils import timezone
 
 from apps.auth.utils.background import run_in_background as real_run_in_background
-from apps.checkout.models import Order
+from apps.checkout.models import Order, OrderShipment
 from apps.common.emails import email_logo_url
 from tests.factories import activity_count, create_customer, create_staff_user, session_client
 from tests.fakes import SlowResend, forbid_resend, install_resend
@@ -59,6 +61,25 @@ def _order(
         updated_at=now,
         **fields,
     )
+
+
+def _package(order_id="ord_ship", carrier="UPS", tracking="1Z1"):
+    return OrderShipment.objects.create(
+        order_id=order_id, carrier=carrier, tracking_number=tracking
+    )
+
+
+def _packages(order_id="ord_ship"):
+    return list(
+        OrderShipment.objects.filter(order_id=order_id).values_list("carrier", "tracking_number")
+    )
+
+
+def _shipped_order(*packages, **fields):
+    order = _order(fulfillment_status="SHIPPED", shipped_at=timezone.now(), **fields)
+    for carrier, tracking in packages or [("UPS", "1Z1")]:
+        _package(order.pk, carrier, tracking)
+    return order
 
 
 def _post(client, body, order_id="ord_ship"):
@@ -124,7 +145,7 @@ def test_mark_preparing_moves_forward_without_touching_order_status(resend):
     assert response.status_code == 200
     body = response.json()
     assert body["fulfillmentStatus"] == "PREPARING"
-    assert body["trackingUrl"] is None
+    assert body["shipments"] == []
     order = Order.objects.get(pk="ord_ship")
     assert order.fulfillment_status == "PREPARING"
     assert order.status == "PROCESSING"
@@ -142,16 +163,18 @@ def test_mark_shipped_saves_carrier_tracking_and_shipped_at(resend):
     assert response.status_code == 200
     body = response.json()
     assert body["fulfillmentStatus"] == "SHIPPED"
-    assert body["carrier"] == "UPS"
-    assert body["trackingNumber"] == "1Z999AA10123456784"
-    assert body["trackingUrl"] == "https://www.ups.com/track?tracknum=1Z999AA10123456784"
+    [package] = body["shipments"]
+    assert package["id"]
+    assert package["carrier"] == "UPS"
+    assert package["trackingNumber"] == "1Z999AA10123456784"
+    assert package["trackingUrl"] == "https://www.ups.com/track?tracknum=1Z999AA10123456784"
+    assert package["shippedAt"]
     assert body["shippedAt"]
     assert body["deliveredAt"] is None
     order = Order.objects.get(pk="ord_ship")
     assert order.fulfillment_status == "SHIPPED"
-    assert order.carrier == "UPS"
-    assert order.tracking_number == "1Z999AA10123456784"
     assert order.shipped_at is not None
+    assert _packages() == [("UPS", "1Z999AA10123456784")]
 
 
 @pytest.mark.django_db
@@ -178,12 +201,7 @@ def test_partially_refunded_order_can_still_ship(resend):
 @pytest.mark.django_db
 def test_mark_delivered_sets_delivered_at_and_keeps_tracking(resend):
     client = _staff()
-    _order(
-        fulfillment_status="SHIPPED",
-        carrier="FEDEX",
-        tracking_number="123456789012",
-        shipped_at=timezone.now(),
-    )
+    _shipped_order(("FEDEX", "123456789012"))
 
     response = _post(client, {"status": "DELIVERED"})
 
@@ -191,42 +209,62 @@ def test_mark_delivered_sets_delivered_at_and_keeps_tracking(resend):
     body = response.json()
     assert body["fulfillmentStatus"] == "DELIVERED"
     assert body["deliveredAt"]
-    assert body["trackingNumber"] == "123456789012"
+    assert [package["trackingNumber"] for package in body["shipments"]] == ["123456789012"]
     order = Order.objects.get(pk="ord_ship")
     assert order.delivered_at is not None
     assert resend == []
 
 
 @pytest.mark.django_db
-def test_correcting_the_tracking_number_while_shipped_is_allowed_and_audited(resend):
+def test_shipping_again_adds_a_package_with_its_own_carrier(resend):
     client = _staff()
     shipped_at = timezone.now()
-    _order(
-        fulfillment_status="SHIPPED",
-        carrier="UPS",
-        tracking_number="1ZWRONG",
-        shipped_at=shipped_at,
-    )
+    _order(fulfillment_status="SHIPPED", shipped_at=shipped_at)
+    _package(carrier="UPS", tracking="1Z999AA10123456784")
 
-    response = _ship(client, carrier="FEDEX", tracking="123456789012")
+    response = _ship(client, carrier="fedex", tracking="123456789012")
 
     assert response.status_code == 200
-    order = Order.objects.get(pk="ord_ship")
-    assert order.carrier == "FEDEX"
-    assert order.tracking_number == "123456789012"
-    # La fecha de despacho es la del primer envío: corregir la guía no la mueve.
-    assert order.shipped_at == shipped_at
+    body = response.json()
+    assert body["fulfillmentStatus"] == "SHIPPED"
+    assert [(p["carrier"], p["trackingNumber"]) for p in body["shipments"]] == [
+        ("UPS", "1Z999AA10123456784"),
+        ("FEDEX", "123456789012"),
+    ]
+    assert body["shipments"][1]["trackingUrl"] == (
+        "https://www.fedex.com/fedextrack/?trknbr=123456789012"
+    )
+    assert _packages() == [("UPS", "1Z999AA10123456784"), ("FEDEX", "123456789012")]
+    # La fecha de despacho del pedido es la del primer paquete.
+    assert Order.objects.get(pk="ord_ship").shipped_at == shipped_at
     assert (
         activity_count(
             action="FULFILLMENT_UPDATED",
             entity_id="ord_ship",
-            data__previousTrackingNumber="1ZWRONG",
+            data__previousStatus="SHIPPED",
+            data__carrier="FEDEX",
             data__trackingNumber="123456789012",
         )
         == 1
     )
+    # El correo habla solo del paquete nuevo.
     assert len(resend) == 1
-    assert "123456789012" in resend[0]["html"]
+    html = resend[0]["html"]
+    assert "Another package from this order is on its way." in html
+    assert "123456789012" in html
+    assert "FedEx" in html
+    assert "1Z999AA10123456784" not in html
+
+
+@pytest.mark.django_db
+def test_same_tracking_number_with_another_carrier_is_a_new_package(resend):
+    client = _staff()
+    _shipped_order(("UPS", "1Z1"))
+
+    response = _ship(client, carrier="OTHER", tracking="1Z1")
+
+    assert response.status_code == 200
+    assert _packages() == [("UPS", "1Z1"), ("OTHER", "1Z1")]
 
 
 # --- transiciones inválidas -------------------------------------------------
@@ -247,7 +285,9 @@ def test_correcting_the_tracking_number_while_shipped_is_allowed_and_audited(res
 )
 def test_invalid_transitions_return_409_and_change_nothing(current, target, message):
     client = _staff()
-    _order(fulfillment_status=current, carrier="UPS", tracking_number="1Z1")
+    _order(fulfillment_status=current)
+    if current in ("SHIPPED", "DELIVERED"):
+        _package()
     body = {"status": target}
     if target == "SHIPPED":
         body.update({"carrier": "UPS", "trackingNumber": "1Z2"})
@@ -264,12 +304,14 @@ def test_invalid_transitions_return_409_and_change_nothing(current, target, mess
 def test_reshipping_with_the_same_tracking_number_is_a_conflict(monkeypatch):
     forbid_resend(monkeypatch)
     client = _staff()
-    _order(fulfillment_status="SHIPPED", carrier="UPS", tracking_number="1Z1")
+    _shipped_order(("UPS", "1Z1"))
 
     response = _ship(client, carrier="UPS", tracking="1Z1")
 
     assert response.status_code == 409
-    assert response.json() == {"error": "Order already shipped with this tracking number"}
+    assert response.json() == {"error": "Order already has this tracking number"}
+    assert _packages() == [("UPS", "1Z1")]
+    assert activity_count(action="FULFILLMENT_UPDATED") == 0
 
 
 @pytest.mark.django_db
@@ -475,7 +517,7 @@ def test_shipped_email_for_other_carrier_has_no_tracking_link(resend):
 
     response = _ship(client, carrier="OTHER", tracking="LOCAL-778")
 
-    assert response.json()["trackingUrl"] is None
+    assert response.json()["shipments"][0]["trackingUrl"] is None
     assert len(resend) == 1
     assert "LOCAL-778" in resend[0]["html"]
     # El único enlace que queda es el de la tienda, en el pie del layout.
@@ -546,3 +588,91 @@ def test_shipped_email_is_sent_outside_the_request(monkeypatch):
         fake.release.set()
     assert fake.delivered.wait(5)
     assert fake.sent[0]["subject"] == "Your TorqueTrack order O30001 has shipped"
+
+
+# --- quitar una guía ----------------------------------------------------------------
+
+
+def _remove(client, shipment_id, order_id="ord_ship"):
+    return client.delete(f"/api/admin/orders/{order_id}/fulfillment/shipments/{shipment_id}/")
+
+
+@pytest.mark.django_db
+def test_removing_a_mistyped_tracking_number_keeps_the_others(monkeypatch):
+    forbid_resend(monkeypatch)
+    client = _staff()
+    _shipped_order(("UPS", "1ZWRONG"), ("FEDEX", "123456789012"))
+    wrong = OrderShipment.objects.get(tracking_number="1ZWRONG")
+
+    response = _remove(client, wrong.pk)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["fulfillmentStatus"] == "SHIPPED"
+    assert [p["trackingNumber"] for p in body["shipments"]] == ["123456789012"]
+    assert _packages() == [("FEDEX", "123456789012")]
+    assert (
+        activity_count(
+            action="FULFILLMENT_TRACKING_REMOVED",
+            entity_type="ORDER",
+            entity_id="ord_ship",
+            actor_id="usr_fulfill@example.com",
+            data__carrier="UPS",
+            data__trackingNumber="1ZWRONG",
+        )
+        == 1
+    )
+
+
+@pytest.mark.django_db
+def test_the_last_tracking_number_of_a_shipped_order_cannot_be_removed():
+    client = _staff()
+    _shipped_order(("UPS", "1Z1"))
+    only = OrderShipment.objects.get()
+
+    response = _remove(client, only.pk)
+
+    assert response.status_code == 409
+    assert response.json() == {"error": "A shipped order needs at least one tracking number"}
+    assert _packages() == [("UPS", "1Z1")]
+
+
+@pytest.mark.django_db
+def test_tracking_numbers_of_a_delivered_order_cannot_be_removed():
+    client = _staff()
+    _order(fulfillment_status="DELIVERED")
+    first = _package(tracking="1Z1")
+    _package(tracking="1Z2")
+
+    response = _remove(client, first.pk)
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "error": "Tracking numbers can only be removed while the order is SHIPPED"
+    }
+    assert len(_packages()) == 2
+
+
+@pytest.mark.django_db
+def test_removing_a_tracking_number_of_another_order_returns_404():
+    client = _staff()
+    _shipped_order(("UPS", "1Z1"), ("UPS", "1Z2"))
+    _order("ord_other", "O30002")
+    foreign = _package("ord_other", tracking="1Z9")
+
+    response = _remove(client, foreign.pk)
+
+    assert response.status_code == 404
+    assert response.json() == {"error": "Tracking number not found"}
+    assert len(_packages("ord_other")) == 1
+
+
+@pytest.mark.django_db
+def test_removing_a_tracking_number_returns_403_without_orders_status():
+    client = _staff(permissions=["orders.view"])
+    _shipped_order(("UPS", "1Z1"), ("UPS", "1Z2"))
+
+    response = _remove(client, OrderShipment.objects.first().pk)
+
+    assert response.status_code == 403
+    assert len(_packages()) == 2

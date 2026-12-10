@@ -111,8 +111,7 @@ class Order(LineItemsMixin, DocumentTotals):
         default=FulfillmentStatus.UNFULFILLED,
         db_default=FulfillmentStatus.UNFULFILLED,
     )
-    carrier = models.TextField(choices=Carrier, blank=True, default="", db_default="")
-    tracking_number = models.TextField(blank=True, default="", db_default="")
+    # Fecha del primer paquete despachado; cada guía vive en `OrderShipment`.
     shipped_at = models.DateTimeField(null=True, blank=True)
     delivered_at = models.DateTimeField(null=True, blank=True)
     # Lo que no tiene columna; las líneas viven en `OrderItem` y `data` las suma.
@@ -134,25 +133,60 @@ class Order(LineItemsMixin, DocumentTotals):
     def __str__(self) -> str:
         return self.number
 
-    @property
-    def tracking_url(self) -> str | None:
-        template = TRACKING_URL_TEMPLATES.get(self.carrier)
-        if template is None or not self.tracking_number:
-            return None
-        return template.format(quote(self.tracking_number, safe=""))
-
     def fulfillment_summary(self) -> dict:
         """Campos del envío para el JSON. Vive en el modelo porque lo
         serializan el panel (`checkout`) y el portal del cliente
         (`customers`), y `customers` llega al pedido por `customer.orders` sin
-        poder importar `checkout`."""
+        poder importar `checkout`. Las listas hacen `prefetch_related("shipments")`."""
         return {
             "fulfillmentStatus": self.fulfillment_status,
+            "shipments": [shipment.serialize() for shipment in self.shipments.all()],
+            "shippedAt": self.shipped_at,
+            "deliveredAt": self.delivered_at,
+        }
+
+
+def tracking_url(carrier: str, tracking_number: str) -> str | None:
+    template = TRACKING_URL_TEMPLATES.get(carrier)
+    if template is None or not tracking_number:
+        return None
+    return template.format(quote(tracking_number, safe=""))
+
+
+class OrderShipment(models.Model):
+    """Un paquete despachado de un pedido: su guía con su transportista. Un
+    pedido puede salir en varios paquetes y cada uno con un transportista
+    distinto."""
+
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="shipments")
+    carrier = models.TextField(choices=Carrier)
+    tracking_number = models.TextField()
+    shipped_at = models.DateTimeField(default=timezone.now, db_default=Now())
+
+    class Meta:
+        db_table = "order_shipments"
+        ordering = ["shipped_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["order", "carrier", "tracking_number"],
+                name="order_shipments_tracking",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.carrier} {self.tracking_number}"
+
+    @property
+    def tracking_url(self) -> str | None:
+        return tracking_url(self.carrier, self.tracking_number)
+
+    def serialize(self) -> dict:
+        return {
+            "id": self.pk,
             "carrier": self.carrier,
             "trackingNumber": self.tracking_number,
             "trackingUrl": self.tracking_url,
             "shippedAt": self.shipped_at,
-            "deliveredAt": self.delivered_at,
         }
 
 

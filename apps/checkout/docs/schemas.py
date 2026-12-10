@@ -140,18 +140,26 @@ class FulfillmentRequestSerializer(serializers.Serializer):
     )
 
 
+class ShipmentSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    carrier = serializers.ChoiceField(choices=Carrier.choices)
+    trackingNumber = serializers.CharField()
+    trackingUrl = serializers.URLField(
+        allow_null=True, help_text="Public carrier tracking page; null for `OTHER`."
+    )
+    shippedAt = serializers.DateTimeField()
+
+
 class FulfillmentSerializer(serializers.Serializer):
     id = serializers.CharField()
     number = serializers.CharField()
     fulfillmentStatus = serializers.ChoiceField(choices=FulfillmentStatus.choices)
-    carrier = serializers.CharField(
-        allow_blank=True, help_text="`UPS`, `FEDEX`, `USPS`, `OTHER`, or empty before shipping."
+    shipments = ShipmentSerializer(
+        many=True, help_text="One entry per package, oldest first; empty before shipping."
     )
-    trackingNumber = serializers.CharField(allow_blank=True)
-    trackingUrl = serializers.URLField(
-        allow_null=True, help_text="Public carrier tracking page; null for `OTHER`."
+    shippedAt = serializers.DateTimeField(
+        allow_null=True, help_text="When the first package shipped."
     )
-    shippedAt = serializers.DateTimeField(allow_null=True)
     deliveredAt = serializers.DateTimeField(allow_null=True)
 
 

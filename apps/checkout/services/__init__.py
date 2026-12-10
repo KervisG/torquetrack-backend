@@ -18,6 +18,7 @@ from apps.checkout.services.editing import (
 )
 from apps.checkout.services.fulfillment import (
     FULFILLMENT_TRANSITIONS,
+    remove_order_shipment,
     update_order_fulfillment,
 )
 from apps.checkout.services.notes import add_order_note, delete_order_note, edit_order_note
@@ -62,5 +63,6 @@ __all__ = [
     "handle_webhook_event",
     "start_payment",
     "take_admin_payment",
+    "remove_order_shipment",
     "update_order_fulfillment",
 ]

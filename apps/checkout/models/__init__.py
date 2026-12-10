@@ -5,6 +5,7 @@ from apps.checkout.models.order import (
     Order,
     OrderItem,
     OrderPaymentStatus,
+    OrderShipment,
     OrderStatus,
     ReturnStatus,
 )
@@ -18,6 +19,7 @@ __all__ = [
     "Order",
     "OrderItem",
     "OrderPaymentStatus",
+    "OrderShipment",
     "OrderStatus",
     "Payment",
     "PaymentStatus",

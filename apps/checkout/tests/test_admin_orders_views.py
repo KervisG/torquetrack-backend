@@ -8,7 +8,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.checkout.models import Order, Payment
+from apps.checkout.models import Order, OrderShipment, Payment
 from apps.common.emails import email_logo_url
 from apps.integrations.exceptions import ProviderError
 from tests.factories import activity_count, create_staff_user, session_client
@@ -116,16 +116,18 @@ def test_list_rejects_an_unknown_date_filter():
 
 @pytest.mark.django_db
 def test_list_includes_the_fulfillment_fields():
-    """El envío va en columnas propias de `Order`, separado de `status`; el
-    enlace de seguimiento lo arma el backend según el transportista."""
+    """El envío va en columnas propias de `Order`, separado de `status`; cada
+    paquete trae su guía y el enlace de seguimiento que arma el backend según
+    el transportista."""
     _insert_user("usr_list_fulfillment", permissions=["orders.view"])
     shipped_at = timezone.now()
-    _make_order(
+    order = _make_order(
         payment_status="PAID",
         fulfillment_status="SHIPPED",
-        carrier="USPS",
-        tracking_number="9400111899223100000000",
         shipped_at=shipped_at,
+    )
+    OrderShipment.objects.create(
+        order=order, carrier="USPS", tracking_number="9400111899223100000000"
     )
     _make_order(order_id="ord_2", number="O20002")
     client = _admin_client("usr_list_fulfillment")
@@ -134,17 +136,16 @@ def test_list_includes_the_fulfillment_fields():
 
     shipped, pending = body
     assert shipped["fulfillmentStatus"] == "SHIPPED"
-    assert shipped["carrier"] == "USPS"
-    assert shipped["trackingNumber"] == "9400111899223100000000"
-    assert shipped["trackingUrl"] == (
+    [package] = shipped["shipments"]
+    assert package["carrier"] == "USPS"
+    assert package["trackingNumber"] == "9400111899223100000000"
+    assert package["trackingUrl"] == (
         "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899223100000000"
     )
     assert shipped["shippedAt"]
     assert shipped["deliveredAt"] is None
     assert pending["fulfillmentStatus"] == "UNFULFILLED"
-    assert pending["carrier"] == ""
-    assert pending["trackingNumber"] == ""
-    assert pending["trackingUrl"] is None
+    assert pending["shipments"] == []
     assert pending["shippedAt"] is None
 
 

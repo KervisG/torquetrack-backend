@@ -321,7 +321,7 @@ def update_account(customer: Customer, payload: dict) -> dict:
 
 
 def list_account_orders(customer: Customer) -> list[dict]:
-    orders = customer.orders.prefetch_related("items").order_by("-created_at")
+    orders = customer.orders.prefetch_related("items", "shipments").order_by("-created_at")
     result = []
     for order in orders:
         data = order.data or {}

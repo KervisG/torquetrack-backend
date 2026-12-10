@@ -77,9 +77,22 @@ FULFILLMENT_SHIPPED = OpenApiExample(
         "id": "OID0A1B2C3D4E5F",
         "number": "O10042",
         "fulfillmentStatus": FulfillmentStatus.SHIPPED.value,
-        "carrier": Carrier.UPS.value,
-        "trackingNumber": "1Z999AA10123456784",
-        "trackingUrl": "https://www.ups.com/track?tracknum=1Z999AA10123456784",
+        "shipments": [
+            {
+                "id": 1,
+                "carrier": Carrier.UPS.value,
+                "trackingNumber": "1Z999AA10123456784",
+                "trackingUrl": "https://www.ups.com/track?tracknum=1Z999AA10123456784",
+                "shippedAt": "2026-09-27T12:00:00Z",
+            },
+            {
+                "id": 2,
+                "carrier": Carrier.FEDEX.value,
+                "trackingNumber": "123456789012",
+                "trackingUrl": "https://www.fedex.com/fedextrack/?trknbr=123456789012",
+                "shippedAt": "2026-09-28T15:30:00Z",
+            },
+        ],
         "shippedAt": "2026-09-27T12:00:00Z",
         "deliveredAt": None,
     },
@@ -107,7 +120,14 @@ FULFILLMENT_BACKWARDS = error_example(
 )
 FULFILLMENT_ALREADY = error_example("Same status", "Fulfillment is already PREPARING")
 FULFILLMENT_SAME_TRACKING = error_example(
-    "Same tracking number", "Order already shipped with this tracking number"
+    "Same tracking number", "Order already has this tracking number"
+)
+SHIPMENT_NOT_FOUND = error_example("Unknown tracking number", "Tracking number not found")
+REMOVE_NOT_SHIPPED = error_example(
+    "Order not shipped", "Tracking numbers can only be removed while the order is SHIPPED"
+)
+LAST_SHIPMENT = error_example(
+    "Last tracking number", "A shipped order needs at least one tracking number"
 )
 
 

@@ -10,6 +10,7 @@ from apps.checkout.views import (
     AdminOrderPaymentLinkView,
     AdminOrderPricesView,
     AdminOrderRefundsView,
+    AdminOrderShipmentView,
     AdminOrdersListView,
     AdminOrderTakePaymentView,
     AuthorizeNetWebhookView,
@@ -45,6 +46,11 @@ urlpatterns = [
         "admin/orders/<str:order_id>/fulfillment/",
         AdminOrderFulfillmentView.as_view(),
         name="admin-order-fulfillment",
+    ),
+    path(
+        "admin/orders/<str:order_id>/fulfillment/shipments/<int:shipment_id>/",
+        AdminOrderShipmentView.as_view(),
+        name="admin-order-shipment",
     ),
     path(
         "admin/orders/<str:order_id>/notes/",

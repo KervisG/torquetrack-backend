@@ -16,6 +16,7 @@ from apps.checkout.models import (
     FulfillmentStatus,
     Order,
     OrderPaymentStatus,
+    OrderShipment,
     OrderStatus,
     Payment,
     PaymentStatus,
@@ -73,7 +74,7 @@ def _choice_values(model, field_name):
             FulfillmentStatus,
             {"UNFULFILLED", "PREPARING", "SHIPPED", "DELIVERED"},
         ),
-        (Order, "carrier", Carrier, {"DHL", "UPS", "FEDEX", "USPS", "GOFO", "OTHER"}),
+        (OrderShipment, "carrier", Carrier, {"DHL", "UPS", "FEDEX", "USPS", "GOFO", "OTHER"}),
         (
             PurchaseOrder,
             "status",
